@@ -20,6 +20,8 @@ Para Linux Mint 22.x (Cinnamon 6.6) y Mint 23 (Cinnamon 6.8).
 | **Asistente de instalación** | |
 | <img src="previews/installer.jpg" alt="Asistente de instalación"> | |
 
+*Las capturas muestran «The Quiet Horizon», una breve película de demostración ficticia dibujada para este proyecto.*
+
 ## Funciones
 
 - **Menús de disco:** menús de DVD (libdvdnav) y de Blu-ray – HDMV y BD-J/Java (libbluray). Con las flechas y Intro, o con un clic directamente en el menú.

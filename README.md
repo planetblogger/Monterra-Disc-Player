@@ -20,6 +20,8 @@ Made for Linux Mint 22.x (Cinnamon 6.6) and Mint 23 (Cinnamon 6.8).
 | **Setup assistant** | |
 | <img src="previews/installer.jpg" alt="Setup assistant"> | |
 
+*The screenshots show “The Quiet Horizon”, a short fictional demo film drawn for this project.*
+
 ## Features
 
 - **Disc menus:** DVD menus (libdvdnav) and Blu-ray menus – HDMV and BD-J/Java (libbluray). Use the arrow keys and Enter, or click directly in the menu.
