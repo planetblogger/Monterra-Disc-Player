@@ -29,6 +29,7 @@ Für Linux Mint 22.x (Cinnamon 6.6) und Mint 23 (Cinnamon 6.8).
 - **Laufwerkserkennung:** Eingelegte Discs erscheinen auf der Startseite und starten auf Wunsch von selbst; Auswerfen per Knopf oder **Strg+E**.
 - **Ordner, Abbilder und Dateien:** `VIDEO_TS`- und `BDMV`-Ordner, `.iso`-Abbilder (DVD oder Blu-ray wird erkannt) sowie normale Videodateien wie MKV oder MP4. Auch per Drag-and-drop.
 - **Vollbild** mit eingeblendeter Steuerleiste, die sich nach kurzer Zeit ausblendet; der Mauszeiger verschwindet nach drei Sekunden.
+- **Flüssige Blu-rays:** Ein Lesepuffer von 2 Sekunden überbrückt kurze Pausen des Laufwerks, und während einer Blu-ray schaltet der Rechner auf das Energieprofil „Leistung“ – danach gilt wieder das vorherige Profil (Einstellung „Volle Leistung bei Blu-rays“, braucht power-profiles-daemon). Andere Programme werden nicht beendet.
 - **Sprachen der Disc:** Menü- und Tonsprache einstellbar (Standard: Systemsprache).
 - **Monterra-Layout:** Seitenleiste mit Bereichen, Hero-Bild und Karten – hell oder dunkel passend zum Theme, Akzentfarbe aus dem Theme.
 

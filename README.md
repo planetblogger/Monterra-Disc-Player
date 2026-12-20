@@ -29,6 +29,7 @@ Made for Linux Mint 22.x (Cinnamon 6.6) and Mint 23 (Cinnamon 6.8).
 - **Drive detection:** inserted discs appear on the start page and can start by themselves; eject with the button or **Ctrl+E**.
 - **Folders, images and files:** `VIDEO_TS` and `BDMV` folders, `.iso` images (DVD or Blu-ray is detected) and ordinary video files such as MKV or MP4. Drag and drop works too.
 - **Fullscreen** with a control bar that fades out after a moment; the mouse pointer hides after three seconds.
+- **Smooth Blu-rays:** a 2-second read buffer bridges the short pauses of the drive, and while a Blu-ray plays the computer switches to the energy profile “Performance” – afterwards the previous profile returns (preference “Full power for Blu-rays”, needs power-profiles-daemon). No other programs are closed.
 - **Disc languages:** menu and audio language can be set (default: system language).
 - **Monterra layout:** sidebar with sections, hero image and cards – light or dark to match the theme, accent colour from the theme.
 

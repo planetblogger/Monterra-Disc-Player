@@ -1,5 +1,13 @@
 # Changelog
 
+## Monterra Disc Player 1.3.6 – 2026-12-20
+
+- **Full power for Blu-rays** (new preference, on by default): while a Blu-ray plays, the player holds the energy profile “Performance” through the power profile service (power-profiles-daemon), so the processor does not slow down. Afterwards the previous profile returns – also if the player crashes, because the service then ends the hold by itself. Without the service, or on computers without a “Performance” profile, nothing changes. No other programs are closed.
+
+## Monterra Disc Player 1.3.5 – 2026-12-05
+
+- **Larger read buffer for Blu-rays** (2 s instead of VLC's 0.3 s): drives that briefly pause when they change speed or layer no longer make the picture stutter. Nothing else changes – no new packages, no change to decoding.
+
 ## Monterra Disc Player 1.3.4 – 2026-12-04
 
 First public release. Up to version 1.2.3 the program was called *Monterra Player*; installing 1.3.4 removes such an installation and keeps its settings.

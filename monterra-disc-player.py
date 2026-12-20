@@ -49,9 +49,14 @@ except Exception as exc:                          # pragma: no cover
 FIX_COMMAND = "sudo apt install python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output"
 
 APP_ID = "io.github.planetblogger.MonterraDiscPlayer"
-VERSION = "1.3.4"
+VERSION = "1.3.6"
 ICON = "monterra-disc-player"
 DEBUG = bool(os.environ.get("MONTERRA_DISC_PLAYER_DEBUG"))
+
+
+def dbg(msg):
+    if DEBUG:
+        print(msg, flush=True)
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "monterra-disc-player")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
@@ -75,6 +80,8 @@ TEXTS = {
         "Applies at the start of every title. During playback, switch with S or in the control bar.": "Gilt beim Start jedes Titels. Während der Wiedergabe mit S oder über die Steuerleiste umschalten.",
         "As set on the disc": "Wie auf der Disc vorgegeben",
         "Uses the graphics card for smooth playback with little load.": "Nutzt die Grafikkarte für flüssige Wiedergabe bei wenig Last.",
+        "Full power for Blu-rays": "Volle Leistung bei Blu-rays",
+        "Switches the computer to the energy profile “Performance” while a Blu-ray plays, and back afterwards.": "Schaltet den Rechner während einer Blu-ray auf das Energieprofil „Leistung“ und danach zurück.",
         "Only while Monterra Disc Player is open.": "Nur, solange Monterra Disc Player geöffnet ist.",
         "Insert a DVD or Blu-ray": "Leg eine DVD oder Blu-ray ein",
         "The disc starts by itself as soon as the drive has read it.": "Die Disc startet von selbst, sobald das Laufwerk sie gelesen hat.",
@@ -172,6 +179,8 @@ TEXTS = {
         "Applies at the start of every title. During playback, switch with S or in the control bar.": "Se aplica al inicio de cada título. Durante la reproducción, cambia con S o en la barra de control.",
         "As set on the disc": "Como indica el disco",
         "Uses the graphics card for smooth playback with little load.": "Usa la tarjeta gráfica para una reproducción fluida y con poca carga.",
+        "Full power for Blu-rays": "Máxima potencia con Blu-ray",
+        "Switches the computer to the energy profile “Performance” while a Blu-ray plays, and back afterwards.": "Cambia el ordenador al perfil de energía «Rendimiento» mientras se reproduce un Blu-ray, y lo restablece después.",
         "Only while Monterra Disc Player is open.": "Solo mientras Monterra Disc Player está abierto.",
         "Insert a DVD or Blu-ray": "Inserta un DVD o Blu-ray",
         "The disc starts by itself as soon as the drive has read it.": "El disco se reproduce solo en cuanto la unidad lo haya leído.",
@@ -279,7 +288,7 @@ LANGUAGES = [("de", "Deutsch"), ("en", "English"), ("fr", "Français"),
 
 DEFAULTS = {
     "menu_lang": "auto", "audio_lang": "auto", "sub_lang": "off",
-    "bdj": True, "hw": True, "autoplay": True, "volume": 90,
+    "bdj": True, "hw": True, "bd_power": True, "autoplay": True, "volume": 90,
     "width": 1120, "height": 700, "last_dir": "",
 }
 
@@ -652,6 +661,84 @@ class VideoBackground:
             x.XSync(self.dpy, 0)
 
 
+BD_CACHING = 2000      # ms read buffer for Blu-rays
+
+
+class PowerHold:
+    """Holds the power profile "performance" while a Blu-ray plays, through the energy
+    profile service (power-profiles-daemon). The service ends the hold by itself when the
+    player quits or crashes, so the computer cannot stay in "performance" by mistake.
+    Without the service, or if the computer offers no "performance", nothing happens."""
+
+    SERVICES = (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+                ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"))
+
+    def __init__(self):
+        self.proxy = None
+        self.cookie = None
+        self.wanted = False
+        self.pending = False
+
+    def _get_proxy(self):
+        if self.proxy is not None:
+            return self.proxy
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        except GLib.Error:
+            return None
+        for name, path in self.SERVICES:
+            try:
+                prx = Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.DO_NOT_CONNECT_SIGNALS,
+                                             None, name, path, name, None)
+            except GLib.Error:
+                continue
+            if prx.get_name_owner():
+                profiles = prx.get_cached_property("Profiles")
+                names = [d.get("Profile") for d in profiles.unpack()] if profiles else []
+                if "performance" not in names:
+                    dbg("power profile: no performance profile offered")
+                    return None
+                self.proxy = prx
+                return prx
+        dbg("power profile: service not available")
+        return None
+
+    def hold(self):
+        self.wanted = True
+        if self.cookie is not None or self.pending:
+            return
+        prx = self._get_proxy()
+        if prx is None:
+            return
+        self.pending = True
+        prx.call("HoldProfile", GLib.Variant("(sss)", ("performance", "Blu-ray playback",
+                                                        APP_ID)),
+                 Gio.DBusCallFlags.NONE, 3000, None, self._held)
+
+    def _held(self, prx, res):
+        self.pending = False
+        try:
+            self.cookie = prx.call_finish(res).unpack()[0]
+            dbg("power profile: performance held (cookie %s)" % self.cookie)
+        except GLib.Error as e:
+            dbg("power profile: hold refused: %s" % e.message)
+            return
+        if not self.wanted:          # playback already stopped meanwhile
+            self.release()
+
+    def release(self):
+        self.wanted = False
+        if self.cookie is None or self.proxy is None:
+            return
+        cookie, self.cookie = self.cookie, None
+        try:
+            self.proxy.call_sync("ReleaseProfile", GLib.Variant("(u)", (cookie,)),
+                                 Gio.DBusCallFlags.NONE, 2000, None)
+            dbg("power profile: released")
+        except GLib.Error as e:
+            dbg("power profile: release failed: %s" % e.message)
+
+
 def asset(name):
     return os.path.join(APP_DIR, "assets", name)
 
@@ -806,6 +893,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.cursor_hidden = False
         self.cursor_hider = CursorHider()
         self.video_bg = VideoBackground()
+        self.power = PowerHold()
         self.ended = False
         self.user_spu = None
         self.spu_title = None
@@ -1070,6 +1158,9 @@ class PlayerWindow(Gtk.ApplicationWindow):
         lst.add(self._row("vlc", _("Hardware decoding"),
                           _("Uses the graphics card for smooth playback with little load."),
                           switch("hw")))
+        lst.add(self._row("speed", _("Full power for Blu-rays"),
+                          _("Switches the computer to the energy profile “Performance” while a Blu-ray plays, and back afterwards."),
+                          switch("bd_power")))
         lst.add(self._row("autorun", _("Start a disc automatically when it is inserted"),
                           _("Only while Monterra Disc Player is open."), switch("autoplay")))
         p.body.pack_start(lst, False, False, 0)
@@ -1579,6 +1670,14 @@ class PlayerWindow(Gtk.ApplicationWindow):
         xid = self.video.get_window().get_xid()
         self.player.set_xwindow(xid)
         media = self.instance.media_new(mrl)
+        if kind == "bluray":
+            # larger read buffer: Blu-ray drives pause briefly when they change speed or
+            # layer, and VLC's default buffer of 0.3 s then runs dry - the picture stutters
+            media.add_option(":disc-caching=%d" % BD_CACHING)
+        if kind == "bluray" and self.settings.get("bd_power", True):
+            self.power.hold()
+        else:
+            self.power.release()
         self.player.set_media(media)
         self.player.audio_set_volume(int(self.settings["volume"]))
         self.player.play()
@@ -1592,6 +1691,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
                              6000)
 
     def stop(self, to_start=True):
+        self.power.release()
         if self.player:
             self.player.stop()
         self.current = None
@@ -2264,6 +2364,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         GLib.idle_add(self.black_video_background)
 
     def on_delete(self, *a):
+        self.power.release()
         self.settings["width"], self.settings["height"] = self._normal_size
         save_settings(self.settings)
         if self.player:

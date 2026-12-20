@@ -29,6 +29,7 @@ Para Linux Mint 22.x (Cinnamon 6.6) y Mint 23 (Cinnamon 6.8).
 - **Detección de la unidad:** los discos insertados aparecen en la página de inicio y pueden reproducirse solos; expulsar con el botón o **Ctrl+E**.
 - **Carpetas, imágenes y archivos:** carpetas `VIDEO_TS` y `BDMV`, imágenes `.iso` (se detecta DVD o Blu-ray) y archivos de vídeo como MKV o MP4. También arrastrando y soltando.
 - **Pantalla completa** con una barra de control que se oculta tras un momento; el puntero desaparece a los tres segundos.
+- **Blu-ray fluidos:** un búfer de lectura de 2 segundos salva las pausas breves de la unidad, y mientras se reproduce un Blu-ray el ordenador pasa al perfil de energía «Rendimiento»; después vuelve el perfil anterior (preferencia «Máxima potencia con Blu-ray», requiere power-profiles-daemon). No se cierra ningún otro programa.
 - **Idiomas del disco:** idioma de los menús y del audio (por defecto: el del sistema).
 - **Diseño Monterra:** barra lateral, imagen de cabecera y tarjetas – claro u oscuro según el tema, con su color de acento.
 
