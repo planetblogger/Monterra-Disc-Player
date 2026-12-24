@@ -1,5 +1,22 @@
 # Changelog
 
+## Monterra Disc Player 1.3.7 – 2026-12-24
+
+Full function test and code review: fixes and clean-up, no new functions.
+
+- **Keys on the start pages:** while a film was paused in the background, the arrow keys changed its volume and Space resumed it even on the preferences or disc page. Playback keys now only work while the video is shown; on the other pages the keys move the focus as usual.
+- **Display scaling:** icons and the hero image are loaded again when the scaling is changed while the player is open.
+- **Removing automatic opening** keeps other programs that are listed for DVDs and Blu-rays (before, a line with another program in it stayed untouched).
+- **Disc names and mount points** with special characters are shown correctly (udev and `/proc/mounts` escape them).
+- **X error handling** is only active while the player sets the black video background, instead of replacing the handler of the whole program.
+- **Unreadable video files** now show "The file could not be played." – VLC reports such a file as finished, not as an error, so the player used to return to the start page without a word.
+- **Unreadable audio CD:** the message now speaks of the disc, not of a file.
+- **Volume** is saved shortly after it changes, like every other preference (before only when the player was closed).
+- **Preferences:** the three lists have the same width; tracks without a name are called "Track N" both in the menu and when switching with A or S.
+- **Pause / resume:** resuming only uses VLC's pause switch; playback is only started anew when VLC has stopped.
+- **Graphical installer:** "Continue without installing packages" no longer ends with "Not everything worked".
+- **Removed:** code for the old name "Monterra Player" (before the first public release), old settings migrations, unused texts, styles, attributes and debug output.
+
 ## Monterra Disc Player 1.3.6 – 2026-12-20
 
 - **Full power for Blu-rays** (new preference, on by default): while a Blu-ray plays, the player holds the energy profile “Performance” through the power profile service (power-profiles-daemon), so the processor does not slow down. Afterwards the previous profile returns – also if the player crashes, because the service then ends the hold by itself. Without the service, or on computers without a “Performance” profile, nothing changes. No other programs are closed.

@@ -13,7 +13,7 @@ BIN="$HOME/.local/bin/monterra-disc-player"
 DESKTOP="$HOME/.local/share/applications/monterra-disc-player.desktop"
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
 MODE=install; YES=0; AUTORUN=""; BDJ_WANT=""; L="${LANG:-en}"
-TEXT=0; PWSTDIN=0; STEPS=0; ARGS=$#
+PWSTDIN=0; STEPS=0; ARGS=$#
 
 for a in "$@"; do
   case "$a" in
@@ -22,16 +22,16 @@ for a in "$@"; do
     --autorun=*) AUTORUN="${a#*=}" ;;
     --bdj=*) BDJ_WANT="${a#*=}" ;;
     --lang=*) L="${a#*=}" ;;
-    --text) TEXT=1 ;;
+    --text) ;;   # any option starts the terminal installer
     --password-stdin) PWSTDIN=1 ;;
     --steps) STEPS=1 ;;
-    --help|-h) sed -n '2,8p' "$0"; exit 0 ;;
+    --help|-h) sed -n '2,7p' "$0"; exit 0 ;;
   esac
 done
 L="${L:0:2}"
 
 # Without options: start the graphical installer, if possible
-if [ "$ARGS" -eq 0 ] && [ "$TEXT" = 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && \
+if [ "$ARGS" -eq 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && \
    [ "$(id -u)" -ne 0 ] && \
    /usr/bin/python3 -c "import gi; gi.require_version('Gtk','3.0'); from gi.repository import Gtk; gi.require_foreign('cairo')" >/dev/null 2>&1; then
   exec /usr/bin/python3 "$SRC/installer.py"
@@ -44,6 +44,7 @@ de)
   T_MISSING="Es fehlen Pakete:"
   T_ASK_APT="Jetzt mit sudo apt installieren? [J/n] "
   T_APT_FAIL="Installation der Pakete fehlgeschlagen. Bitte von Hand nachholen:"
+  T_LATER="Pakete später von Hand installieren:"
   T_NO_VLC="Ohne libVLC (python3-vlc) kann Monterra Disc Player nicht abspielen."
   T_BDJ="Für Blu-ray-Menüs (BD-J) wird Java benötigt (libbluray-bdj). Ohne Java startet bei Blu-rays direkt der Hauptfilm."
   T_ASK_BDJ="Java für Blu-ray-Menüs mitinstallieren? [J/n] "
@@ -66,6 +67,7 @@ es)
   T_MISSING="Faltan paquetes:"
   T_ASK_APT="¿Instalarlos ahora con sudo apt? [S/n] "
   T_APT_FAIL="La instalación de los paquetes falló. Instálalos a mano:"
+  T_LATER="Instala los paquetes más tarde a mano:"
   T_NO_VLC="Sin libVLC (python3-vlc) Monterra Disc Player no puede reproducir."
   T_BDJ="Los menús Blu-ray (BD-J) necesitan Java (libbluray-bdj). Sin Java empieza directamente la película."
   T_ASK_BDJ="¿Instalar también Java para los menús Blu-ray? [S/n] "
@@ -88,6 +90,7 @@ es)
   T_MISSING="Missing packages:"
   T_ASK_APT="Install them now with sudo apt? [Y/n] "
   T_APT_FAIL="Installing the packages failed. Please install them manually:"
+  T_LATER="Install the packages later by hand:"
   T_NO_VLC="Without libVLC (python3-vlc) Monterra Disc Player cannot play anything."
   T_BDJ="Blu-ray menus (BD-J) need Java (libbluray-bdj). Without Java, Blu-rays start directly with the main feature."
   T_ASK_BDJ="Install Java for Blu-ray menus as well? [Y/n] "
@@ -123,43 +126,11 @@ run_sudo() {  # password from the graphical installer, otherwise sudo asks itsel
 
 if [ "$(id -u)" -eq 0 ]; then echo "$T_ROOT"; exit 1; fi
 
-unset_mime() {   # also the old name "Monterra Player" (until 1.2.3)
+unset_mime() {   # take the player out of the DVD/Blu-ray lines, keep other programs listed there
   local f="$HOME/.config/mimeapps.list"
-  [ -f "$f" ] && sed -i -E '/^x-content\/video-(dvd|bluray)=monterra-(disc-)?player\.desktop;*$/d' "$f"
+  [ -f "$f" ] && sed -i -E '/^x-content\/video-(dvd|bluray)=/{s/monterra-disc-player\.desktop;?//g;/=$/d}' "$f"
+  return 0
 }
-
-# up to version 1.2.3 the program was called "Monterra Player" (monterra-player):
-# remove that installation completely, keep its settings for the new name
-remove_old_name() {
-  local had_auto=0 f="$HOME/.config/mimeapps.list"
-  [ -f "$f" ] && grep -qE '^x-content/video-(dvd|bluray)=monterra-player\.desktop' "$f" && had_auto=1
-  [ -f "$f" ] && sed -i -E '/^x-content\/video-(dvd|bluray)=monterra-player\.desktop;*$/d' "$f"
-  rm -rf "$HOME/.local/share/monterra-player" "$HOME/.cache/monterra-player"
-  rm -f "$HOME/.local/bin/monterra-player" "$HOME/.local/share/applications/monterra-player.desktop" \
-        "$ICON_DIR/monterra-player.svg"
-  if [ -d "$HOME/.config/monterra-player" ]; then
-    if [ "$MODE" = install ] && [ ! -e "$HOME/.config/monterra-disc-player" ]; then
-      mv "$HOME/.config/monterra-player" "$HOME/.config/monterra-disc-player"
-      # drop the data of the removed Media Reminder link and of resuming
-      /usr/bin/python3 - "$HOME/.config/monterra-disc-player/settings.json" <<'PY' 2>/dev/null
-import json, sys
-p = sys.argv[1]
-d = json.load(open(p, encoding="utf-8"))
-for k in ("reminder", "links", "resume"):
-    d.pop(k, None)
-json.dump(d, open(p, "w", encoding="utf-8"), indent=1)
-PY
-    else
-      rm -rf "$HOME/.config/monterra-player"
-    fi
-  fi
-  return $had_auto
-}
-
-OLD_AUTORUN=0
-remove_old_name || OLD_AUTORUN=1
-# the autorun choice of the old installation carries over
-[ "$OLD_AUTORUN" = 1 ] && [ -z "$AUTORUN" ] && AUTORUN=yes
 
 if [ "$MODE" = remove ]; then
   step "$S_REMOVE"
@@ -193,7 +164,8 @@ fi
 if [ ${#NEED[@]} -gt 0 ]; then
   echo "$T_MISSING ${NEED[*]}"
   if [ "$PWSTDIN" = 1 ] && [ -z "$PW" ]; then
-    echo "⚠ $T_APT_FAIL sudo apt install ${NEED[*]}"; fail "$F_PKG"
+    # "continue without installing packages" in the graphical installer: a choice, not an error
+    echo "$T_LATER sudo apt install ${NEED[*]}"
   elif [ "$PWSTDIN" = 1 ] || ask "$T_ASK_APT"; then
     step "$S_PKG"
     if ! { run_sudo apt-get update -qq && \

@@ -55,8 +55,6 @@ bash install.sh --text --yes --autorun=yes --bdj=yes --lang=de
 
 Verwendete Pakete: `python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output python3-gi-cairo librsvg2-common`, optional `libbluray-bdj`.
 
-Update von „Monterra Player“ (bis Version 1.2.3): einfach installieren – die alte Installation wird entfernt, Einstellungen und automatisches Öffnen bleiben erhalten.
-
 ## Tastenkürzel
 
 | Taste | Funktion |

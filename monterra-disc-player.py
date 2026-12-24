@@ -49,18 +49,20 @@ except Exception as exc:                          # pragma: no cover
 FIX_COMMAND = "sudo apt install python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output"
 
 APP_ID = "io.github.planetblogger.MonterraDiscPlayer"
-VERSION = "1.3.6"
+VERSION = "1.3.7"
 ICON = "monterra-disc-player"
 DEBUG = bool(os.environ.get("MONTERRA_DISC_PLAYER_DEBUG"))
+
+
+APP_DIR = os.path.dirname(os.path.realpath(__file__))
+CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "monterra-disc-player")
+CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
 
 
 def dbg(msg):
     if DEBUG:
         print(msg, flush=True)
-APP_DIR = os.path.dirname(os.path.realpath(__file__))
-CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "monterra-disc-player")
-CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
-OLD_CONFIG_FILE = os.path.join(GLib.get_user_config_dir(), "monterra-player", "settings.json")
+
 
 # --------------------------------------------------------------------------
 # Texts (English source, German and Spanish translations)
@@ -90,7 +92,6 @@ TEXTS = {
         "Ready to play": "Bereit",
         "Play": "Abspielen",
         "Eject": "Auswerfen",
-        "Reading disc …": "Disc wird gelesen …",
         "Drive is empty": "Laufwerk ist leer",
         "Open Folder …": "Ordner öffnen …",
         "Open Disc Image …": "Abbild öffnen …",
@@ -119,16 +120,13 @@ TEXTS = {
         "About Monterra Disc Player": "Über Monterra Disc Player",
         "Menu language": "Sprache der Menüs",
         "Audio language": "Sprache der Tonspur",
-        "Subtitles ": "Untertitel",
         "System language": "Systemsprache",
-        "Only forced subtitles": "Nur erzwungene Untertitel",
         "Blu-ray menus (BD-J)": "Blu-ray-Menüs (BD-J)",
         "Hardware decoding": "Hardware-Decodierung",
         "Start a disc automatically when it is inserted": "Disc beim Einlegen automatisch abspielen",
         "Java for Blu-ray menus: found": "Java für Blu-ray-Menüs: vorhanden",
         "Java for Blu-ray menus: missing (packages libbluray-bdj and default-jre)": "Java für Blu-ray-Menüs: fehlt (Pakete libbluray-bdj und default-jre)",
         "Changes apply from the next playback.": "Änderungen gelten ab der nächsten Wiedergabe.",
-        "Close": "Schließen",
         "Cancel": "Abbrechen",
         "The disc could not be played.": "Die Disc lässt sich nicht abspielen.",
         "Most bought DVDs and Blu-rays are copy-protected. Monterra Disc Player contains no decryption of its own; it uses the libraries of your system, just like VLC. If the disc does not play in VLC either, your system lacks that support.": "Kauf-DVDs und -Blu-rays sind meist kopiergeschützt. Monterra Disc Player enthält keine eigene Entschlüsselung, sondern nutzt die Bibliotheken deines Systems – genau wie VLC. Spielt die Disc auch in VLC nicht, fehlt deinem System diese Unterstützung.",
@@ -146,8 +144,6 @@ TEXTS = {
         "Paused": "Pause",
         "Audio CD": "Audio-CD",
         "Data disc": "Daten-Disc",
-        "Disc image": "Disc-Abbild",
-        "Disc folder": "Disc-Ordner",
         "Play / pause": "Wiedergabe / Pause",
         "Select in disc menu": "Im Disc-Menü auswählen",
         "Navigate in disc menu": "Im Disc-Menü bewegen",
@@ -189,7 +185,6 @@ TEXTS = {
         "Ready to play": "Listo",
         "Play": "Reproducir",
         "Eject": "Expulsar",
-        "Reading disc …": "Leyendo el disco …",
         "Drive is empty": "La unidad está vacía",
         "Open Folder …": "Abrir carpeta …",
         "Open Disc Image …": "Abrir imagen …",
@@ -218,16 +213,13 @@ TEXTS = {
         "About Monterra Disc Player": "Acerca de Monterra Disc Player",
         "Menu language": "Idioma de los menús",
         "Audio language": "Idioma del audio",
-        "Subtitles ": "Subtítulos",
         "System language": "Idioma del sistema",
-        "Only forced subtitles": "Solo subtítulos forzados",
         "Blu-ray menus (BD-J)": "Menús Blu-ray (BD-J)",
         "Hardware decoding": "Decodificación por hardware",
         "Start a disc automatically when it is inserted": "Reproducir el disco automáticamente al insertarlo",
         "Java for Blu-ray menus: found": "Java para menús Blu-ray: instalado",
         "Java for Blu-ray menus: missing (packages libbluray-bdj and default-jre)": "Java para menús Blu-ray: falta (paquetes libbluray-bdj y default-jre)",
         "Changes apply from the next playback.": "Los cambios se aplican a partir de la próxima reproducción.",
-        "Close": "Cerrar",
         "Cancel": "Cancelar",
         "The disc could not be played.": "No se puede reproducir el disco.",
         "Most bought DVDs and Blu-rays are copy-protected. Monterra Disc Player contains no decryption of its own; it uses the libraries of your system, just like VLC. If the disc does not play in VLC either, your system lacks that support.": "La mayoría de los DVD y Blu-ray comprados tienen protección anticopia. Monterra Disc Player no incluye descifrado propio; usa las bibliotecas de tu sistema, igual que VLC. Si el disco tampoco se reproduce en VLC, a tu sistema le falta ese soporte.",
@@ -245,8 +237,6 @@ TEXTS = {
         "Paused": "Pausa",
         "Audio CD": "CD de audio",
         "Data disc": "Disco de datos",
-        "Disc image": "Imagen de disco",
-        "Disc folder": "Carpeta de disco",
         "Play / pause": "Reproducir / pausa",
         "Select in disc menu": "Seleccionar en el menú del disco",
         "Navigate in disc menu": "Moverse en el menú del disco",
@@ -299,22 +289,11 @@ DEFAULTS = {
 
 def load_settings():
     data = dict(DEFAULTS)
-    src = CONFIG_FILE if os.path.exists(CONFIG_FILE) else OLD_CONFIG_FILE   # renamed in 1.3
     try:
-        with open(src, encoding="utf-8") as f:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
             data.update(json.load(f))
     except Exception:
         pass
-    # 1.3: the Media Reminder link and resuming were removed – drop their data
-    for k in ("reminder", "links", "resume"):
-        data.pop(k, None)
-    # 1.2.2: subtitles are off by default; the old default "forced" meant "as the disc says"
-    if not data.get("subs_v2"):
-        data["subs_v2"] = True
-        if data.get("sub_lang") == "forced":
-            data["sub_lang"] = "off"
-    if data.get("sub_lang") == "forced":
-        data["sub_lang"] = "disc"
     return data
 
 
@@ -362,10 +341,8 @@ def read_mounts():
             for line in f:
                 parts = line.split()
                 if len(parts) >= 2:
-                    dev = parts[0]
-                    mnt = parts[1].encode().decode("unicode_escape") \
-                        if "\\" in parts[1] else parts[1]
-                    mounts.setdefault(dev, mnt)
+                    mnt = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[1])
+                    mounts.setdefault(parts[0], mnt)
     except Exception:
         pass
     return mounts
@@ -430,9 +407,8 @@ def mrl_for(scheme, path):
 
 
 class Disc:
-    def __init__(self, device, kind, label, mount, empty=False, shown=None):
-        self.device, self.kind, self.label = device, kind, label
-        self.mount, self.empty = mount, empty
+    def __init__(self, device, kind, label, empty=False, shown=None):
+        self.device, self.kind, self.label, self.empty = device, kind, label, empty
         self.shown = shown or device          # device name shown on the card
 
     def key(self):
@@ -454,7 +430,7 @@ def scan_drives():
         for i, item in enumerate(fake.split(",")):
             kind, _s, label = item.partition(":")
             label, _s, dev = label.partition("@")          # "dvd:LABEL@/path/image.iso"
-            out.append(Disc(dev or "/dev/sr%d" % i, None if kind == "empty" else kind, label, None,
+            out.append(Disc(dev or "/dev/sr%d" % i, None if kind == "empty" else kind, label,
                             empty=(kind == "empty"), shown="/dev/sr%d" % i))
         return out
     mounts = read_mounts()
@@ -463,7 +439,7 @@ def scan_drives():
         props = udev_props(dev)
         mnt = mounts.get(dev)
         if props.get("ID_CDROM_MEDIA") != "1" and not mnt:
-            discs.append(Disc(dev, None, "", None, empty=True))
+            discs.append(Disc(dev, None, "", empty=True))
             continue
         kind = None
         if mnt:
@@ -478,10 +454,10 @@ def scan_drives():
             else:
                 kind = "data"
         label = props.get("ID_FS_LABEL_ENC", props.get("ID_FS_LABEL", ""))
-        label = label.replace("\\x20", " ")
+        label = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), label)
         if not label and mnt:
             label = os.path.basename(mnt)
-        discs.append(Disc(dev, kind, label, mnt))
+        discs.append(Disc(dev, kind, label))
     return discs
 
 
@@ -520,7 +496,6 @@ CSS = b"""
   border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.4);
   min-width: 13px; min-height: 13px; border-radius: 999px; margin: -5px; }
 .mp-bar.mp-flat { margin: 0; border-radius: 0; }
-.mp-sep { background-color: rgba(255,255,255,0.18); min-width: 1px; margin: 6px 6px; }
 .mp-fs { background-color: transparent; }
 /* GTK 3 draws the window background below the title bar: round only the
    bottom corners there (the title bar rounds the top ones), otherwise a second
@@ -632,9 +607,11 @@ class VideoBackground:
                                      ctypes.c_uint, ctypes.c_uint, ctypes.c_int]
             x.XFlush.argtypes = [ctypes.c_void_p]
             x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            # a window that disappears between query and change must not end the program
+            # a window that disappears between query and change must not end the program;
+            # the handler is only set while this class talks to the X server (see apply)
             self._handler = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda d, e: 0)
-            x.XSetErrorHandler(self._handler)
+            x.XSetErrorHandler.restype = ctypes.c_void_p
+            x.XSetErrorHandler.argtypes = [ctypes.c_void_p]
             self.dpy = x.XOpenDisplay(None)
             if self.dpy:
                 self.black = x.XBlackPixel(self.dpy, x.XDefaultScreen(self.dpy))
@@ -642,8 +619,19 @@ class VideoBackground:
         except Exception:
             self.ok = False
 
-    def apply(self, xid, clear=False, depth=0):
-        if not self.ok or not xid or depth > 4:
+    def apply(self, xid, clear=False):
+        if not self.ok or not xid:
+            return
+        x = self.x
+        old = x.XSetErrorHandler(self.c.cast(self._handler, self.c.c_void_p))
+        try:
+            self._apply(xid, clear, 0)
+            x.XSync(self.dpy, 0)          # errors of these requests arrive while ours is set
+        finally:
+            x.XSetErrorHandler(old)
+
+    def _apply(self, xid, clear, depth):
+        if depth > 4:
             return
         c, x = self.c, self.x
         x.XSetWindowBackground(self.dpy, xid, self.black)
@@ -656,9 +644,7 @@ class VideoBackground:
             if children:
                 x.XFree(children)
             for k in kids:
-                self.apply(k, clear, depth + 1)
-        if depth == 0:
-            x.XSync(self.dpy, 0)
+                self._apply(k, clear, depth + 1)
 
 
 BD_CACHING = 2000      # ms read buffer for Blu-rays
@@ -771,6 +757,7 @@ class SvgImage(Gtk.DrawingArea):
         self.set_size_request(size, size)
         self.set_valign(Gtk.Align.CENTER)
         self.connect("draw", self._draw)
+        self.connect("notify::scale-factor", lambda *a: self._load())
         self._load()
 
     def _load(self):
@@ -795,6 +782,7 @@ class RoundedImage(Gtk.DrawingArea):
         self.w, self.radius, self.h, self.fixed_h = width, radius, height, height
         self.pix = None
         self.connect("draw", self._draw)
+        self.connect("notify::scale-factor", lambda *a: self.set_path(self.path))
         self.set_path(path)
 
     def set_path(self, path):
@@ -867,7 +855,6 @@ def pick_icon(names):
 class PlayerWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=_("Monterra Disc Player"))
-        self.app = app
         self.settings = load_settings()
         Gtk.IconTheme.get_default().append_search_path(os.path.join(APP_DIR, "icons"))
         self.set_default_size(self.settings["width"], self.settings["height"])
@@ -884,7 +871,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.is_fs = False
         self.discs = []
         self.known_disc_keys = None
-        self.error = None
         self.last_pointer = None
         self.bar_visible_until = 0
         self.menu_open = False
@@ -893,8 +879,8 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.cursor_hidden = False
         self.cursor_hider = CursorHider()
         self.video_bg = VideoBackground()
+        self._volume_save = 0
         self.power = PowerHold()
-        self.ended = False
         self.user_spu = None
         self.spu_title = None
         self._rescan_id = 0
@@ -908,8 +894,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self._build_header()
         # no cross-fade here: the video lives in a native X window, which GTK 3 cannot fade –
         # on real graphics hardware parts of the window stayed black after stopping
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE,
-                               transition_duration=180)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
         self.add(self.stack)
         self.stack.add_named(self._build_start(), "start")
         self.stack.add_named(self._build_video(), "video")
@@ -1128,8 +1113,11 @@ class PlayerWindow(Gtk.ApplicationWindow):
         lst.set_halign(Gtk.Align.START)
         lst.set_size_request(720, -1)
 
+        widths = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+
         def combo(key, extra):
             c = Gtk.ComboBoxText()
+            widths.add_widget(c)
             for k, v in extra + LANGUAGES:
                 c.append(k, v)
             c.set_active_id(s.get(key, "auto"))
@@ -1150,7 +1138,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         lst.add(self._row("language", _("Audio language"),
                           _("Preferred audio track; otherwise the disc decides."),
                           combo("audio_lang", auto)))
-        lst.add(self._row("language", _("Subtitles "),
+        lst.add(self._row("language", _("Subtitles"),
                           _("Applies at the start of every title. During playback, switch with S or in the control bar."),
                           combo("sub_lang", [("off", _("Off")), ("disc", _("As set on the disc"))] + auto)))
         self.bdj_row = self._row("java", _("Blu-ray menus (BD-J)"), "", switch("bdj"))
@@ -1266,7 +1254,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
         for d in self.discs:
             card = Gtk.Box(spacing=14)
             card.get_style_context().add_class("mw-card")
-            card.get_style_context().add_class("mp-drive")
             icon = "empty" if d.empty else {"bluray": "bluray", "dvd": "dvd", "cd": "cd"}.get(d.kind, "empty")
             card.pack_start(SvgImage(asset("card-%s.svg" % icon), 48), False, False, 0)
             txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
@@ -1415,7 +1402,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.menu_open = True
         if self.is_fs:
             menu = Gtk.Menu()
-            menu.get_style_context().add_class("mp-trackmenu")
             menu.attach_to_widget(btn, None)
             filler(menu)
             menu.connect("deactivate", lambda m: (setattr(self, "menu_open", False),
@@ -1474,7 +1460,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
 
     def play_disc(self, disc):
         self.play(disc.mrl(), disc.kind, pretty_label(disc.label) or disc.kind_text(),
-                  source="disc", device=disc.device)
+                  device=disc.device)
 
     def eject(self, device=None):
         if device is None:
@@ -1549,8 +1535,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
                 if d.device == os.path.realpath(path) and d.kind in ("dvd", "bluray", "cd"):
                     self.play_disc(d)
                     return
-            self.play("dvd://" + path, "dvd", os.path.basename(path), source="disc",
-                      device=path)
+            self.play("dvd://" + path, "dvd", os.path.basename(path), device=path)
             return
         if os.path.isdir(path):
             # A mounted disc: play from the device (needed for disc menus and
@@ -1567,7 +1552,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
                 return
             name = os.path.basename(root.rstrip("/")) or root
             self.play(mrl_for("bluray" if kind == "bluray" else "dvd", root), kind,
-                      pretty_label(name), source="folder")
+                      pretty_label(name))
             return
         low = path.lower()
         base = os.path.basename(low)
@@ -1578,12 +1563,11 @@ class PlayerWindow(Gtk.ApplicationWindow):
             kind = sniff_image(path)
             name = os.path.splitext(os.path.basename(path))[0]
             self.play(mrl_for("bluray" if kind == "bluray" else "dvd", path), kind,
-                      pretty_label(name), source="image")
+                      pretty_label(name))
             return
-        self.play(Gio.File.new_for_path(path).get_uri(), "file",
-                  os.path.basename(path), source="file")
+        self.play(Gio.File.new_for_path(path).get_uri(), "file", os.path.basename(path))
 
-    def on_drop(self, widget, ctx, x, y, data, info, time_):
+    def on_drop(self, widget, ctx, x, y, data, _info, _time):
         uris = data.get_uris()
         if uris:
             f = Gio.File.new_for_uri(uris[0])
@@ -1600,11 +1584,11 @@ class PlayerWindow(Gtk.ApplicationWindow):
             return code if code == "en" else code + ",en"
 
         args = ([] if XLIB_THREADS else ["--no-xlib"]) + ["--quiet", "--no-video-title-show",
-                "--no-snapshot-preview", "--mouse-hide-timeout=1500",
+                "--no-snapshot-preview", "--mouse-hide-timeout=3000",
                 "--freetype-font=Inter", "--no-stats",
                 "--menu-language=" + lang(s["menu_lang"]),
                 "--audio-language=" + lang(s["audio_lang"])]
-        if s["sub_lang"] not in ("off", "disc", "forced"):
+        if s["sub_lang"] not in ("off", "disc"):
             args.append("--sub-language=" + lang(s["sub_lang"]))
         if not s.get("bdj", True):
             args.append("--no-bluray-menu")
@@ -1650,7 +1634,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
                         lambda e: GLib.idle_add(self.on_title_changed))
         return True
 
-    def play(self, mrl, kind, label, source, device=None):
+    def play(self, mrl, kind, label, device=None):
         if vlc is None:
             self.show_vlc_missing()
             return
@@ -1661,9 +1645,8 @@ class PlayerWindow(Gtk.ApplicationWindow):
             return
         self.hide_error()
         self.player.stop()
-        self.current = dict(mrl=mrl, kind=kind, label=label, source=source,
-                            device=device, started=time.monotonic())
-        self.titles, self.in_menu, self.ended = [], False, False
+        self.current = dict(kind=kind, label=label, device=device)
+        self.titles, self.in_menu, self.played = [], False, False
         self.user_spu, self.spu_title = None, None
         self.stack.set_visible_child_name("video")
         self.video.realize()
@@ -1690,7 +1673,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
                              _("Blu-ray menus need Java. Without it, the main feature starts directly."),
                              6000)
 
-    def stop(self, to_start=True):
+    def stop(self):
         self.power.release()
         if self.player:
             self.player.stop()
@@ -1699,21 +1682,18 @@ class PlayerWindow(Gtk.ApplicationWindow):
         if self.is_fs:
             self._fs_switching = True
             self.unfullscreen()
-        if to_start:
-            self.fs_popup.hide()
-            self.show_start("discs")
-            self.refresh_drives()
-            self.build_cards()
-            GLib.timeout_add(150, self._redraw_all)
-            GLib.timeout_add(250, self._restore_size)
+        self.fs_popup.hide()
+        self.show_start("discs")
+        self.refresh_drives()
+        self.build_cards()
+        GLib.timeout_add(150, self._redraw_all)
+        GLib.timeout_add(250, self._restore_size)
 
     def on_configure(self, win, event):
         # remember the normal window size (not maximized, not fullscreen, not while switching)
         if self._fs_switching:
             return False
         state = win.get_window().get_state() if win.get_window() else 0
-        if DEBUG:
-            print("configure", event.width, event.height, "size", self.get_size(), "state", int(state), flush=True)
         if not state & (Gdk.WindowState.FULLSCREEN | Gdk.WindowState.MAXIMIZED |
                         Gdk.WindowState.TILED):
             self._normal_size = self.get_size()
@@ -1753,8 +1733,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
             self.queue_resize()
             return False
         w, h = self._normal_size
-        if DEBUG:
-            print("restore", w, h, flush=True)
         self.resize(max(w, 640), max(h, 420))
         self.queue_resize()
         win.invalidate_rect(None, True)
@@ -1791,7 +1769,9 @@ class PlayerWindow(Gtk.ApplicationWindow):
             return False
         kind = self.current["kind"]
         self.stop()
-        if kind in ("dvd", "bluray"):
+        if kind == "cd":
+            self.show_error(_("The disc could not be played."), "")
+        elif kind in ("dvd", "bluray"):
             self.show_error(_("The disc could not be played."),
                             _("Most bought DVDs and Blu-rays are copy-protected. Monterra Disc Player contains no decryption of its own; it uses the libraries of your system, just like VLC. If the disc does not play in VLC either, your system lacks that support."))
         else:
@@ -1800,7 +1780,9 @@ class PlayerWindow(Gtk.ApplicationWindow):
 
     def on_end(self):
         if self.current:
-            self.ended = True
+            if not self.played:
+                # VLC reports the end, not an error, for a file it cannot read at all
+                return self.on_vlc_error()
             self.stop()
         return False
 
@@ -1854,8 +1836,9 @@ class PlayerWindow(Gtk.ApplicationWindow):
         if self.player.is_playing():
             self.player.set_pause(1)
             self.osd(_("Paused"))
-        else:
+        elif self.player.get_state() == vlc.State.Paused:
             self.player.set_pause(0)
+        else:
             self.player.play()
 
     def chapter(self, step):
@@ -1898,6 +1881,14 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.settings["volume"] = int(round(value * 100))
         if self.player:
             self.player.audio_set_volume(self.settings["volume"])
+        if self._volume_save:
+            GLib.source_remove(self._volume_save)
+        self._volume_save = GLib.timeout_add(800, self._save_volume)
+
+    def _save_volume(self):
+        self._volume_save = 0
+        save_settings(self.settings)
+        return False
 
     def change_volume(self, step):
         v = max(0, min(100, self.settings["volume"] + step))
@@ -1908,9 +1899,9 @@ class PlayerWindow(Gtk.ApplicationWindow):
         if not self.player or not self.current:
             return False
         try:
-            w, h = self.player.video_get_size(0)
+            h = self.player.video_get_size(0)[1]
         except Exception:
-            w, h = 0, 0
+            h = 0
         h = h or 576
         M = vlc.VideoMarqueeOption
         p = self.player
@@ -2051,7 +2042,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         cur = self.player.audio_get_track()
         nxt = tracks[(ids.index(cur) + 1) % len(ids)] if cur in ids else tracks[0]
         self.player.audio_set_track(nxt[0])
-        self.osd(_("Audio: %s") % (self._name(nxt[1]) or nxt[0]))
+        self.osd(_("Audio: %s") % (self._name(nxt[1]) or _("Track %d") % nxt[0]))
 
     def choose_spu(self, tid):
         """Subtitle track picked by the user: kept until the next title starts."""
@@ -2096,7 +2087,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         cur = self.player.video_get_spu()
         nxt = tracks[(ids.index(cur) + 1) % len(ids)] if cur in ids else tracks[0]
         self.choose_spu(nxt[0])
-        label = _("Off") if nxt[0] < 0 else (self._name(nxt[1]) or nxt[0])
+        label = _("Off") if nxt[0] < 0 else (self._name(nxt[1]) or _("Track %d") % nxt[0])
         self.osd(_("Subtitles: %s") % label)
 
     # ------------------------------------------------------- seeking
@@ -2108,7 +2099,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.dragging = False
         return False
 
-    def on_seek_change(self, scale, scroll, value):
+    def on_seek_change(self, scale, _scroll, value):
         if self.player and self.current and self.player.is_seekable():
             self.player.set_position(max(0.0, min(1.0, value / 1000.0)))
         return False
@@ -2116,14 +2107,11 @@ class PlayerWindow(Gtk.ApplicationWindow):
     # --------------------------------------------------------- tick
     def tick(self):
         p = self.player
-        if DEBUG and p and self.current:
-            spu = p.video_get_spu()
-            if spu != getattr(self, "_dbg_spu", None):
-                self._dbg_spu = spu
-                print("spu", spu, "title", p.get_title(), "fs", self.is_fs, flush=True)
         if p and self.current:
             length = p.get_length()
             t = p.get_time()
+            if t > 0:
+                self.played = True
             self.update_menu_state()
             seekable = bool(p.is_seekable()) and length > 0 and not self.in_menu
             self.seek.set_sensitive(seekable)
@@ -2205,9 +2193,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
         _w, nat = self.fs_popup.get_preferred_height()
         self.fs_popup.move(g.x + (g.width - width) // 2, g.y + g.height - nat - 12)
 
-    def popovers_open(self):
-        return self.menu_open
-
     def cursor_autohide(self):
         """Hide the mouse pointer over the video after 3 s without movement."""
         win = self.video.get_window()
@@ -2225,9 +2210,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
         hide = (self.current is not None and self.stack.get_visible_child_name() == "video"
                 and not self.menu_open and now - self.cursor_moved > 3.0 and over
                 and (self.is_fs or self.is_active()))
-        if DEBUG and hide != self.cursor_hidden:
-            print("cursor hide", hide, "fs", self.is_fs, "menu", self.menu_open,
-                  "xfixes", self.cursor_hider.ok, flush=True)
         if hide != self.cursor_hidden:
             self.cursor_hidden = hide
             top = self.get_window()
@@ -2250,7 +2232,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.last_pointer = (x, y)
         g = self.monitor_geometry()
         near_bar = y > g.y + g.height - 150
-        show = now < self.bar_visible_until or near_bar or self.popovers_open() \
+        show = now < self.bar_visible_until or near_bar or self.menu_open \
             or not self.current or (self.player and not self.player.is_playing())
         if show and not self.fs_popup.get_visible():
             self.place_fs_bar()
@@ -2263,9 +2245,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
     # ------------------------------------------------------ keyboard
     def on_key(self, win, ev):
         k = Gdk.keyval_name(ev.keyval) or ""
-        if DEBUG:
-            print("key", k, "in_menu", self.in_menu, "title", self.player and self.player.get_title(),
-                  [(t.flags, t.duration) for t in self.titles], flush=True)
         ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
         playing = self.current is not None
@@ -2292,7 +2271,7 @@ class PlayerWindow(Gtk.ApplicationWindow):
             if self.popup_mode:
                 self.popup_mode = 0.0
             return False
-        if not playing:
+        if not playing or self.stack.get_visible_child_name() != "video":
             return False
         menu = self.menu_active()
         N = vlc.NavigateMode
@@ -2365,6 +2344,9 @@ class PlayerWindow(Gtk.ApplicationWindow):
 
     def on_delete(self, *a):
         self.power.release()
+        if self._volume_save:
+            GLib.source_remove(self._volume_save)
+            self._volume_save = 0
         self.settings["width"], self.settings["height"] = self._normal_size
         save_settings(self.settings)
         if self.player:
@@ -2388,7 +2370,7 @@ class PlayerApp(Gtk.Application):
             self.win = PlayerWindow(self)
         self.win.present()
 
-    def do_open(self, files, n_files, hint):
+    def do_open(self, files, _n_files, _hint):
         self.do_activate()
         if files:
             path = files[0].get_path()

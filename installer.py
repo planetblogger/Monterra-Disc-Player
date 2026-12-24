@@ -180,19 +180,13 @@ def have_pkg(name):
         return False
 
 
-OLD_INSTALLED_PY = os.path.expanduser("~/.local/share/monterra-player/monterra-player.py")
-
-
 def installed_version():
-    """Installed version – also of the old name "Monterra Player" (up to 1.2.3)."""
-    for path in (INSTALLED_PY, OLD_INSTALLED_PY):
-        try:
-            m = re.search(r'^VERSION = "([^"]+)"', open(path, encoding="utf-8").read(), re.M)
-            if m:
-                return m.group(1)
-        except OSError:
-            pass
-    return None
+    try:
+        with open(INSTALLED_PY, encoding="utf-8") as f:
+            m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
+        return m.group(1) if m else None
+    except OSError:
+        return None
 
 
 def autorun_active():
@@ -200,7 +194,7 @@ def autorun_active():
         out = subprocess.run(["gio", "mime", "x-content/video-dvd"], capture_output=True,
                              text=True, timeout=5).stdout
         first = out.split("\n")[0]
-        return "monterra-disc-player.desktop" in first or "monterra-player.desktop" in first
+        return "monterra-disc-player.desktop" in first
     except Exception:
         return False
 
@@ -630,7 +624,9 @@ class Installer(Gtk.Window):
         self.btn_next.set_sensitive(False)
         self.run_title.set_text(self.t("Installing Monterra Disc Player …") if inst
                                 else self.t("Removing Monterra Disc Player …"))
-        self.total = (1 if self.packages() and pw else 0) + 4 if inst else 1
+        # steps reported by install.sh: packages (only with a password), libVLC test, copy,
+        # menu entry, automatic opening - or one step for removing
+        self.total = ((1 if self.packages() and pw else 0) + 4) if inst else 1
         self.done = 0
         self.failed = []
         self.run_bar.set_fraction(0.03)
