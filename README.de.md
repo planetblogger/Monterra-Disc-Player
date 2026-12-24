@@ -4,7 +4,7 @@
 
 Ein DVD- und Blu-ray-Player im **Monterra**-Stil – mit Disc-Menüs, Tonspuren, Untertiteln, Kapiteln und Vollbild. Ein eigenständiges Programm zum [Monterra-Theme](https://github.com/planetblogger/Monterra) für Linux Mint / Cinnamon – **nicht** Teil des Monterra-Pakets, und es läuft auch mit jedem anderen Theme. Wiedergabe mit libVLC.
 
-![Monterra Disc Player](previews/start-light.jpg)
+![Monterra Disc Player](previews/monterra-disc-player.jpg)
 
 Für Linux Mint 22.x (Cinnamon 6.6) und Mint 23 (Cinnamon 6.8).
 
