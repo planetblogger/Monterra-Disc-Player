@@ -20,8 +20,7 @@ Gtk, Gdk, GLib = mp.Gtk, mp.Gdk, mp.GLib
 mlabel, SvgImage, RoundedImage, asset = mp.mlabel, mp.SvgImage, mp.RoundedImage, mp.asset
 
 INSTALLED_PY = os.path.expanduser("~/.local/share/monterra-disc-player/monterra-disc-player.py")
-VLC_PKGS = ["python3-vlc", "libvlc5", "vlc-plugin-base", "vlc-plugin-video-output",
-            "python3-gi-cairo", "librsvg2-common"]
+VLC_PKGS = ["python3-vlc", "libvlc5", "vlc-plugin-base", "python3-gi-cairo", "librsvg2-common"]
 BDJ_PKGS = ["libbluray-bdj"]
 
 TEXTS = {
@@ -724,10 +723,13 @@ def main():
         if a.startswith("--lang="):
             lang = a.split("=", 1)[1][:2]
     GLib.set_prgname("monterra-disc-player-installer")
+    if not mp.wayland_session("monterra-disc-player-installer"):
+        return 1
     win = Installer(lang)
     win.connect("destroy", lambda *a: Gtk.main_quit())
     Gtk.main()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

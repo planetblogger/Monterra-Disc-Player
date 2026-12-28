@@ -30,15 +30,12 @@ for a in "$@"; do
 done
 L="${L:0:2}"
 
-# Without options: start the graphical installer, if possible
-if [ "$ARGS" -eq 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && \
-   [ "$(id -u)" -ne 0 ] && \
-   /usr/bin/python3 -c "import gi; gi.require_version('Gtk','3.0'); from gi.repository import Gtk; gi.require_foreign('cairo')" >/dev/null 2>&1; then
-  exec /usr/bin/python3 "$SRC/installer.py"
-fi
-
 case "$L" in
 de)
+  T_WAYLAND="Monterra Disc Player läuft nur in einer Wayland-Sitzung (Linux Mint 27, Cinnamon mit Wayland). Bitte abmelden und auf dem Anmeldebildschirm Cinnamon (Wayland) wählen."
+  T_WAYLAND_RM="Entfernen geht in jeder Sitzung: bash install.sh --remove"
+  T_GUI_PKGS="Für das Installationsfenster fehlen noch Pakete:"
+  T_GUI_TEXT="Das Installationsfenster kann nicht starten – die Installation läuft im Terminal. Grund:"
   T_ROOT="Bitte nicht als root bzw. mit sudo starten – das Skript fragt selbst nach dem Passwort."
   T_CHECK="Prüfe benötigte Pakete …"
   T_MISSING="Es fehlen Pakete:"
@@ -57,11 +54,16 @@ de)
   S_COPY="Monterra Disc Player wird kopiert …"
   S_MENU="Menüeintrag und Symbol werden angelegt …"
   S_AUTO="Automatisches Öffnen wird eingerichtet …"
+  S_AUTO_OFF="Automatisches Öffnen bleibt aus …"
   S_REMOVE="Monterra Disc Player wird entfernt …"
   F_PKG="Pakete konnten nicht installiert werden"
   F_VLC="libVLC lässt sich nicht starten"
   YESKEY="jJyY" ;;
 es)
+  T_WAYLAND="Monterra Disc Player solo funciona en una sesión Wayland (Linux Mint 27, Cinnamon con Wayland). Cierra la sesión y elige Cinnamon (Wayland) en la pantalla de inicio."
+  T_WAYLAND_RM="Se puede desinstalar en cualquier sesión: bash install.sh --remove"
+  T_GUI_PKGS="Para la ventana de instalación faltan paquetes:"
+  T_GUI_TEXT="La ventana de instalación no puede abrirse; la instalación sigue en la terminal. Motivo:"
   T_ROOT="No lo ejecutes como root ni con sudo; el script pedirá la contraseña él mismo."
   T_CHECK="Comprobando paquetes necesarios …"
   T_MISSING="Faltan paquetes:"
@@ -80,11 +82,16 @@ es)
   S_COPY="Copiando Monterra Disc Player …"
   S_MENU="Creando la entrada del menú y el icono …"
   S_AUTO="Configurando la apertura automática …"
+  S_AUTO_OFF="La apertura automática queda desactivada …"
   S_REMOVE="Eliminando Monterra Disc Player …"
   F_PKG="No se pudieron instalar los paquetes"
   F_VLC="No se puede iniciar libVLC"
   YESKEY="sSyY" ;;
 *)
+  T_WAYLAND="Monterra Disc Player only runs in a Wayland session (Linux Mint 27, Cinnamon on Wayland). Log out and choose Cinnamon (Wayland) on the login screen."
+  T_WAYLAND_RM="Removing works in any session: bash install.sh --remove"
+  T_GUI_PKGS="The installer window still needs these packages:"
+  T_GUI_TEXT="The installer window cannot start – installing in the terminal instead. Reason:"
   T_ROOT="Please do not run as root or with sudo – the script asks for the password itself."
   T_CHECK="Checking required packages …"
   T_MISSING="Missing packages:"
@@ -103,6 +110,7 @@ es)
   S_COPY="Copying Monterra Disc Player …"
   S_MENU="Creating the menu entry and icon …"
   S_AUTO="Setting up automatic opening …"
+  S_AUTO_OFF="Automatic opening stays off …"
   S_REMOVE="Removing Monterra Disc Player …"
   F_PKG="Packages could not be installed"
   F_VLC="libVLC cannot be started"
@@ -126,6 +134,61 @@ run_sudo() {  # password from the graphical installer, otherwise sudo asks itsel
 
 if [ "$(id -u)" -eq 0 ]; then echo "$T_ROOT"; exit 1; fi
 
+# The player is made for Wayland only. Removing works in any session;
+# MONTERRA_SKIP_CHECK=1 skips the check (tests, installing from a terminal session).
+if [ "$MODE" = install ] && [ "${MONTERRA_SKIP_CHECK:-0}" != 1 ] && \
+   [ "${XDG_SESSION_TYPE:-}" != wayland ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+  echo "⚠ $T_WAYLAND"; echo "   $T_WAYLAND_RM"
+  fail "$T_WAYLAND"
+  exit 1
+fi
+
+# Without options: start the graphical installer, if possible. GTK finds the Wayland display
+# by itself (wayland-0) even where the terminal has no WAYLAND_DISPLAY - Mint's terminal is
+# started by the session's service manager, which does not always pass it on.
+PY="${MONTERRA_PYTHON:-/usr/bin/python3}"     # test switch, like MONTERRA_SKIP_CHECK
+gui_check() {  # prints: ok | missing <packages> | <reason>
+  GDK_BACKEND=wayland "$PY" - <<'PYCHECK' 2>/dev/null || echo "missing python3-gi"
+import gi
+# all GTK 3 libraries first: where GTK 4 is installed too (Mint 27), Gdk would load as 4.0
+for name, version in (("Gtk", "3.0"), ("Gdk", "3.0"), ("GdkPixbuf", "2.0")):
+    try:
+        gi.require_version(name, version)
+    except ValueError:          # the library is not installed at all
+        print("missing gir1.2-gtk-3.0"); raise SystemExit
+try:
+    from gi.repository import Gdk, GdkPixbuf, GObject, Gtk  # noqa: F401
+except Exception as e:          # say what went wrong instead of guessing a package
+    print(str(e).splitlines()[0] if str(e) else type(e).__name__); raise SystemExit
+missing = []
+try:
+    gi.require_foreign("cairo")
+except ImportError:
+    missing.append("python3-gi-cairo")
+if not any(f.get_name() == "svg" for f in GdkPixbuf.Pixbuf.get_formats()):
+    missing.append("librsvg2-common")
+display = Gdk.Display.get_default()
+if missing:
+    print("missing " + " ".join(missing))
+elif display is None or GObject.type_name(display.__gtype__) != "GdkWaylandDisplay":
+    print("no Wayland display")
+else:
+    print("ok")
+PYCHECK
+}
+if [ "$ARGS" -eq 0 ] && [ "$MODE" = install ]; then
+  GUI=$(gui_check)
+  if [ "${GUI%% *}" = missing ] && [ -t 0 ]; then
+    echo "$T_GUI_PKGS ${GUI#missing }"
+    # shellcheck disable=SC2086  # the list is meant to split into packages
+    if ask "$T_ASK_APT" && sudo apt-get install -y ${GUI#missing }; then GUI=$(gui_check); fi
+  fi
+  if [ "$GUI" = ok ]; then
+    exec "$PY" "$SRC/installer.py"
+  fi
+  echo "ℹ $T_GUI_TEXT $GUI"; echo
+fi
+
 unset_mime() {   # take the player out of the DVD/Blu-ray lines, keep other programs listed there
   local f="$HOME/.config/mimeapps.list"
   [ -f "$f" ] && sed -i -E '/^x-content\/video-(dvd|bluray)=/{s/monterra-disc-player\.desktop;?//g;/=$/d}' "$f"
@@ -148,7 +211,7 @@ fi
 echo "$T_CHECK"
 have_pkg() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "install ok installed"; }
 NEED=()
-for p in python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output python3-gi-cairo librsvg2-common; do
+for p in python3-vlc libvlc5 vlc-plugin-base python3-gi-cairo librsvg2-common; do
   have_pkg "$p" || NEED+=("$p")
 done
 BDJ=()
@@ -182,7 +245,7 @@ PW=""
 step "$S_TEST"
 if ! /usr/bin/python3 -c "import vlc,sys; sys.exit(0 if vlc.Instance('--quiet') else 1)" >/dev/null 2>&1; then
   echo "⚠ $T_NO_VLC"
-  echo "   sudo apt install python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output"
+  echo "   sudo apt install python3-vlc libvlc5 vlc-plugin-base"
   /usr/bin/python3 -c "import vlc; print(vlc.libvlc_get_version())" 2>&1 | tail -1 | sed 's/^/   /'
   fail "$F_VLC"
 fi
@@ -234,12 +297,13 @@ gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1
 if [ -z "$AUTORUN" ]; then
   if ask "$T_ASK_AUTO"; then AUTORUN=yes; else AUTORUN=no; fi
 fi
-step "$S_AUTO"
 if [ "$AUTORUN" = yes ]; then
+  step "$S_AUTO"
   gio mime x-content/video-dvd monterra-disc-player.desktop >/dev/null 2>&1
   gio mime x-content/video-bluray monterra-disc-player.desktop >/dev/null 2>&1
 else
-  unset_mime
+  step "$S_AUTO_OFF"
+  unset_mime                 # removes a link from an earlier installation
 fi
 
 echo "$T_PROTECT"

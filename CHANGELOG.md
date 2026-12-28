@@ -1,5 +1,38 @@
 # Changelog
 
+## Monterra Disc Player 1.4.3 – 2026-12-28
+
+- **Graphical installer on Linux Mint 27:** the check before the installer window loaded the Gdk library of GTK 4 (installed on Mint 27 as well) and then failed with GTK 3 – it reported `gir1.2-gtk-3.0` as missing and installed in the terminal. Now all GTK 3 libraries are chosen first, and if something still fails, the real error is shown instead of a guessed package.
+- When automatic opening is turned off, the installer now says "Automatic opening stays off" instead of "Setting up automatic opening".
+
+## Monterra Disc Player 1.4.2 – 2026-12-28
+
+- **Graphical installer starts reliably:** `bash install.sh` no longer needs `WAYLAND_DISPLAY` in the terminal – Linux Mint's terminal does not always have it in a Wayland session, and the installer then fell back to the terminal without a word. GTK now finds the Wayland display by itself.
+- If the installer window still cannot start, install.sh says why. If only packages are missing for it (`python3-gi-cairo`, `librsvg2-common`), it offers to install them first and then opens the window.
+- **New app icon:** the disc is now the big mark, the Monterra mark sits on the small badge. The header images of the start page and the installer follow it.
+
+## Monterra Disc Player 1.4.1 – 2026-12-27
+
+Smoother Blu-ray playback.
+
+- **No colour conversion on the processor:** VLC now hands over the pictures as they come out of the decoder (YUV 4:2:0); the graphics card turns them into colours (BT.709 for HD, BT.601 for DVDs). Per picture, 3 MB instead of 8 MB go to the graphics card, and the decoder no longer converts every picture to RGB.
+- **No more waiting for the graphics card:** the player now uses three picture buffers instead of two. Before, VLC had to wait while a picture was uploaded – a short hang of the graphics driver or the desktop made VLC drop pictures or stop the picture altogether. Now VLC keeps decoding, and the newest picture is shown as soon as the screen is ready again.
+- One call into the player less per picture (VLC no longer reports when it has finished writing a buffer).
+
+## Monterra Disc Player 1.4.0 – 2026-12-26
+
+Made for the Wayland session of Linux Mint 27 (Cinnamon 6.8) only. X11 is no longer supported.
+
+- **Native Wayland:** the player now draws the picture itself with OpenGL (GTK), instead of handing VLC an X11 window. Aspect ratio and black bars are computed by the player – 16:9 DVDs, which store their picture squeezed, are shown correctly.
+- **Fullscreen:** the control bar is now part of the window (it fades in over the picture) instead of a separate pop-up window; the chapter, audio and subtitle lists open over the picture as well.
+- **Screen saver and screen lock** stay off while a film plays and come back on pause or stop (through the Cinnamon session).
+- **Disc menus** are used with the arrow keys and Enter; clicking into a disc menu is no longer possible.
+- **Decoding** always runs on the processor – the only graphics-card decoder of VLC on Linux Mint (VDPAU) needs X11. The preference for hardware decoding is gone.
+- **Memory:** playing one film after the other no longer makes the player grow (before, about 50 MB per film stayed reserved). The player stays at about 70 MB on the start page.
+- **Outside of Wayland** the player and the installer explain in a message how to log in with Cinnamon (Wayland) and do nothing else. Removing works in any session (`bash install.sh --remove`).
+- **Packages:** `vlc-plugin-video-output` is no longer needed.
+- **Removed:** all X11 code (video window, X error handling, pop-up bar window, pointer hiding by VLC, menu fallback without popovers), the hardware decoding preference and its texts, and styles that only the old fullscreen bar used.
+
 ## Monterra Disc Player 1.3.7 – 2026-12-24
 
 Full function test and code review: fixes and clean-up, no new functions.

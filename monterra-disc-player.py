@@ -7,36 +7,54 @@
 # and decoding are done by libVLC. The player itself contains no decryption:
 # it uses the libraries that are installed on the system.
 
+import ctypes
 import glob
 import json
+import mmap
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 
-os.environ.setdefault("GDK_BACKEND", "x11")   # libVLC embeds into an X11 window
-
-# Make Xlib thread-safe before GTK opens the display (as the VLC program does). Only then may
-# libVLC use its OpenGL video output, which repaints the whole video window with every frame;
-# without it ("--no-xlib") VLC falls back to a plain X11 output that never paints the borders
-# around the picture, so old screen content stayed visible there.
-XLIB_THREADS = False
+# Every new film starts new decoder threads in libVLC, and glibc gives each thread its own memory
+# arena that it does not hand back: without a limit the player grows by ~50 MB per film.
+# Four arenas keep it steady and cost no decoding speed.
 try:
-    import ctypes as _ctypes
-    XLIB_THREADS = bool(_ctypes.CDLL("libX11.so.6").XInitThreads())
-except Exception:
-    XLIB_THREADS = False
+    LIBC = ctypes.CDLL("libc.so.6")
+    LIBC.mallopt(-8, 4)                           # M_ARENA_MAX
+except (OSError, AttributeError):
+    LIBC = None
+
+
+def give_back_memory():
+    """After a film: return the freed decoder memory to the system (glibc keeps it otherwise)."""
+    try:
+        LIBC.malloc_trim(0)
+    except AttributeError:
+        pass
+    return False
+
+# A native Wayland program. libVLC 3 can only put video into X11 windows by itself, so it hands
+# over every picture and the player draws it with OpenGL (see VideoView). GDK_BACKEND must be
+# set before Gtk is imported - the import opens the display. Child processes get the old value.
+_GDK_BACKEND = os.environ.get("GDK_BACKEND")
+os.environ["GDK_BACKEND"] = "wayland"
 
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-gi.require_version("GdkX11", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango  # noqa: E402,F401
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
+
+if _GDK_BACKEND is None:
+    os.environ.pop("GDK_BACKEND", None)
+else:
+    os.environ["GDK_BACKEND"] = _GDK_BACKEND
 
 VLC_IMPORT_ERROR = ""
 try:
@@ -46,10 +64,10 @@ except Exception as exc:                          # pragma: no cover
     vlc = None
     VLC_IMPORT_ERROR = "%s: %s" % (type(exc).__name__, exc)
 
-FIX_COMMAND = "sudo apt install python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output"
+FIX_COMMAND = "sudo apt install python3-vlc libvlc5 vlc-plugin-base"
 
 APP_ID = "io.github.planetblogger.MonterraDiscPlayer"
-VERSION = "1.3.7"
+VERSION = "1.4.3"
 ICON = "monterra-disc-player"
 DEBUG = bool(os.environ.get("MONTERRA_DISC_PLAYER_DEBUG"))
 
@@ -81,8 +99,12 @@ TEXTS = {
         "Preferred audio track; otherwise the disc decides.": "Bevorzugte Tonspur; sonst entscheidet die Disc.",
         "Applies at the start of every title. During playback, switch with S or in the control bar.": "Gilt beim Start jedes Titels. Während der Wiedergabe mit S oder über die Steuerleiste umschalten.",
         "As set on the disc": "Wie auf der Disc vorgegeben",
-        "Uses the graphics card for smooth playback with little load.": "Nutzt die Grafikkarte für flüssige Wiedergabe bei wenig Last.",
         "Full power for Blu-rays": "Volle Leistung bei Blu-rays",
+        "The video output (OpenGL) could not be started.": "Die Videoausgabe (OpenGL) konnte nicht gestartet werden.",
+        "Please check the graphics driver.": "Bitte den Grafiktreiber prüfen.",
+        "A film is playing": "Ein Film läuft",
+        "Monterra Disc Player needs a Wayland session.": "Monterra Disc Player braucht eine Wayland-Sitzung.",
+        "Log out and choose Cinnamon (Wayland) on the login screen.": "Bitte abmelden und auf dem Anmeldebildschirm Cinnamon (Wayland) wählen.",
         "Switches the computer to the energy profile “Performance” while a Blu-ray plays, and back afterwards.": "Schaltet den Rechner während einer Blu-ray auf das Energieprofil „Leistung“ und danach zurück.",
         "Only while Monterra Disc Player is open.": "Nur, solange Monterra Disc Player geöffnet ist.",
         "Insert a DVD or Blu-ray": "Leg eine DVD oder Blu-ray ein",
@@ -122,7 +144,6 @@ TEXTS = {
         "Audio language": "Sprache der Tonspur",
         "System language": "Systemsprache",
         "Blu-ray menus (BD-J)": "Blu-ray-Menüs (BD-J)",
-        "Hardware decoding": "Hardware-Decodierung",
         "Start a disc automatically when it is inserted": "Disc beim Einlegen automatisch abspielen",
         "Java for Blu-ray menus: found": "Java für Blu-ray-Menüs: vorhanden",
         "Java for Blu-ray menus: missing (packages libbluray-bdj and default-jre)": "Java für Blu-ray-Menüs: fehlt (Pakete libbluray-bdj und default-jre)",
@@ -174,8 +195,12 @@ TEXTS = {
         "Preferred audio track; otherwise the disc decides.": "Pista de audio preferida; si no, decide el disco.",
         "Applies at the start of every title. During playback, switch with S or in the control bar.": "Se aplica al inicio de cada título. Durante la reproducción, cambia con S o en la barra de control.",
         "As set on the disc": "Como indica el disco",
-        "Uses the graphics card for smooth playback with little load.": "Usa la tarjeta gráfica para una reproducción fluida y con poca carga.",
         "Full power for Blu-rays": "Máxima potencia con Blu-ray",
+        "The video output (OpenGL) could not be started.": "No se pudo iniciar la salida de vídeo (OpenGL).",
+        "Please check the graphics driver.": "Comprueba el controlador gráfico.",
+        "A film is playing": "Se está reproduciendo una película",
+        "Monterra Disc Player needs a Wayland session.": "Monterra Disc Player necesita una sesión Wayland.",
+        "Log out and choose Cinnamon (Wayland) on the login screen.": "Cierra la sesión y elige Cinnamon (Wayland) en la pantalla de inicio de sesión.",
         "Switches the computer to the energy profile “Performance” while a Blu-ray plays, and back afterwards.": "Cambia el ordenador al perfil de energía «Rendimiento» mientras se reproduce un Blu-ray, y lo restablece después.",
         "Only while Monterra Disc Player is open.": "Solo mientras Monterra Disc Player está abierto.",
         "Insert a DVD or Blu-ray": "Inserta un DVD o Blu-ray",
@@ -215,7 +240,6 @@ TEXTS = {
         "Audio language": "Idioma del audio",
         "System language": "Idioma del sistema",
         "Blu-ray menus (BD-J)": "Menús Blu-ray (BD-J)",
-        "Hardware decoding": "Decodificación por hardware",
         "Start a disc automatically when it is inserted": "Reproducir el disco automáticamente al insertarlo",
         "Java for Blu-ray menus: found": "Java para menús Blu-ray: instalado",
         "Java for Blu-ray menus: missing (packages libbluray-bdj and default-jre)": "Java para menús Blu-ray: falta (paquetes libbluray-bdj y default-jre)",
@@ -278,7 +302,7 @@ LANGUAGES = [("de", "Deutsch"), ("en", "English"), ("fr", "Français"),
 
 DEFAULTS = {
     "menu_lang": "auto", "audio_lang": "auto", "sub_lang": "off",
-    "bdj": True, "hw": True, "bd_power": True, "autoplay": True, "volume": 90,
+    "bdj": True, "bd_power": True, "autoplay": True, "volume": 90,
     "width": 1120, "height": 700, "last_dir": "",
 }
 
@@ -291,7 +315,8 @@ def load_settings():
     data = dict(DEFAULTS)
     try:
         with open(CONFIG_FILE, encoding="utf-8") as f:
-            data.update(json.load(f))
+            # keys of older versions (e.g. "hw", hardware decoding up to 1.3.7) are dropped
+            data.update((k, v) for k, v in json.load(f).items() if k in DEFAULTS)
     except Exception:
         pass
     return data
@@ -495,8 +520,6 @@ CSS = b"""
 .mp-bar scale slider { background-color: #fff; background-image: none;
   border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.4);
   min-width: 13px; min-height: 13px; border-radius: 999px; margin: -5px; }
-.mp-bar.mp-flat { margin: 0; border-radius: 0; }
-.mp-fs { background-color: transparent; }
 /* GTK 3 draws the window background below the title bar: round only the
    bottom corners there (the title bar rounds the top ones), otherwise a second
    rounded corner appears under the title bar */
@@ -538,113 +561,300 @@ button.mp-playbtn { border-radius: 9px; font-weight: 600; padding: 5px 18px; }
 """
 
 
-class CursorHider:
-    """Hides the mouse pointer over a window with XFixes. VLC sets its own (visible) cursor on
-    its embedded video window when the mouse moves, which overrides a cursor set on the parent
-    window; XFixes hides the pointer for the window and everything inside it."""
+class _GL:
+    """The few OpenGL functions the player needs, taken from libepoxy - the library GTK itself
+    draws with. No extra package is needed. Resolved on first use, with a GL context current."""
+
+    _sigs = {
+        "glClearColor": (None, "ffff"), "glClear": (None, "u"),
+        "glGenTextures": (None, "iP"), "glDeleteTextures": (None, "iP"),
+        "glBindTexture": (None, "uu"), "glTexParameteri": (None, "uui"),
+        "glTexImage2D": (None, "uiiiiiuuv"), "glTexSubImage2D": (None, "uiiiiiuuv"),
+        "glCreateShader": ("u", "u"), "glShaderSource": (None, "uisv"),
+        "glCompileShader": (None, "u"), "glCreateProgram": ("u", ""),
+        "glAttachShader": (None, "uu"), "glLinkProgram": (None, "u"),
+        "glGetProgramiv": (None, "uuI"), "glUseProgram": (None, "u"),
+        "glDeleteProgram": (None, "u"), "glDeleteShader": (None, "u"),
+        "glGetUniformLocation": ("i", "uc"), "glUniform4f": (None, "iffff"),
+        "glGenVertexArrays": (None, "iP"), "glBindVertexArray": (None, "u"),
+        "glDeleteVertexArrays": (None, "iP"), "glDrawArrays": (None, "uii"),
+        "glActiveTexture": (None, "u"), "glPixelStorei": (None, "ui"), "glUniform1i": (None, "ii"),
+        "glUniformMatrix3fv": (None, "iiuv"),
+    }
+    _types = {"u": ctypes.c_uint, "i": ctypes.c_int, "f": ctypes.c_float, "v": ctypes.c_void_p,
+              "c": ctypes.c_char_p, "s": ctypes.POINTER(ctypes.c_char_p),
+              "P": ctypes.POINTER(ctypes.c_uint), "I": ctypes.POINTER(ctypes.c_int)}
 
     def __init__(self):
-        self.ok = False
-        self.hidden_xid = None
-        try:
-            import ctypes
-            self.x11 = ctypes.CDLL("libX11.so.6")
-            self.xf = ctypes.CDLL("libXfixes.so.3")
-            self.x11.XOpenDisplay.restype = ctypes.c_void_p
-            self.x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-            for fn in (self.xf.XFixesHideCursor, self.xf.XFixesShowCursor):
-                fn.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-            self.xf.XFixesQueryVersion.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int),
-                                                   ctypes.POINTER(ctypes.c_int)]
-            self.x11.XFlush.argtypes = [ctypes.c_void_p]
-            self.dpy = self.x11.XOpenDisplay(None)
-            if self.dpy:
-                major, minor = ctypes.c_int(4), ctypes.c_int(0)
-                self.xf.XFixesQueryVersion(self.dpy, ctypes.byref(major), ctypes.byref(minor))
-                self.ok = major.value >= 4
-        except Exception:
-            self.ok = False
+        self._lib = ctypes.CDLL("libepoxy.so.0")
 
-    def hide(self, xid):
-        if self.ok and self.hidden_xid is None:
-            self.xf.XFixesHideCursor(self.dpy, xid)
-            self.x11.XFlush(self.dpy)
-            self.hidden_xid = xid
-
-    def show(self):
-        if self.ok and self.hidden_xid is not None:
-            self.xf.XFixesShowCursor(self.dpy, self.hidden_xid)
-            self.x11.XFlush(self.dpy)
-            self.hidden_xid = None
+    def __getattr__(self, name):
+        res, args = self._sigs[name]
+        proto = ctypes.CFUNCTYPE(self._types.get(res), *[self._types[a] for a in args])
+        # epoxy keeps a pointer per function; the first call through it resolves the real one
+        func = proto(ctypes.c_void_p.in_dll(self._lib, "epoxy_" + name).value)
+        setattr(self, name, func)       # build each function once, not on every call
+        return func
 
 
-class VideoBackground:
-    """Gives the video window and VLC's own windows inside it a black X background.
+GL_TEXTURE_2D, GL_RED, GL_R8, GL_UNSIGNED_BYTE = 0x0DE1, 0x1903, 0x8229, 0x1401
+GL_TEXTURE0, GL_UNPACK_ALIGNMENT = 0x84C0, 0x0CF5
+GL_LINEAR, GL_CLAMP_TO_EDGE, GL_COLOR_BUFFER_BIT, GL_TRIANGLE_STRIP = 0x2601, 0x812F, 0x4000, 5
+GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER = 0x2801, 0x2800
+GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T = 0x2802, 0x2803
+GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_LINK_STATUS = 0x8B31, 0x8B30, 0x8B82
 
-    GDK and VLC create their native windows without a background. When the size changes
-    (fullscreen on/off), the newly free parts then keep old screen content – pieces of the
-    control bar, the title bar or an earlier video frame. With a black background the X server
-    clears these parts itself."""
+_VERTEX = b"""#version 150
+uniform vec4 box;   // picture rectangle in clip space: x0 y0 x1 y1
+uniform vec4 tex;   // visible part of the texture: right, bottom
+out vec2 uv;
+void main() {
+    vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    uv = vec2(c.x * tex.x, (1.0 - c.y) * tex.y);
+    gl_Position = vec4(mix(box.xy, box.zw, c), 0.0, 1.0);
+}"""
+_FRAGMENT = b"""#version 150
+uniform sampler2D plane_y, plane_u, plane_v;
+uniform mat3 yuv;   // limited-range YUV -> RGB (BT.601 or BT.709)
+in vec2 uv;
+out vec4 color;
+void main() {
+    vec3 c = vec3(texture(plane_y, uv).r - 0.0625, texture(plane_u, uv).r - 0.5,
+                  texture(plane_v, uv).r - 0.5);
+    color = vec4(clamp(yuv * c, 0.0, 1.0), 1.0);
+}"""
+
+# columns of the matrices (GL reads them column by column)
+_BT601 = (1.164, 1.164, 1.164, 0.0, -0.392, 2.017, 1.596, -0.813, 0.0)
+_BT709 = (1.164, 1.164, 1.164, 0.0, -0.213, 2.112, 1.793, -0.533, 0.0)
+_BT601_GL = ctypes.cast((ctypes.c_float * 9)(*_BT601), ctypes.c_void_p)
+_BT709_GL = ctypes.cast((ctypes.c_float * 9)(*_BT709), ctypes.c_void_p)
+
+# python-vlc declares the chroma argument of the format callback as c_char_p, an unchangeable
+# copy - the player could not choose its pixel format. These types pass the real pointer.
+_FORMAT_CB = ctypes.CFUNCTYPE(ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p,
+                              ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+                              ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint))
+_CLEANUP_CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+
+
+class VideoView(Gtk.GLArea):
+    """Shows the pictures that libVLC decodes. VLC writes every picture as it comes out of the
+    decoder (YUV 4:2:0, three planes) into a buffer - no colour conversion on the processor.
+    Three buffers take turns (VLC writes one, one waits, one is uploaded), so VLC never waits
+    for the graphics card. The graphics card turns the planes into colours and scales them with
+    the right aspect ratio. Black around the picture."""
 
     def __init__(self):
-        self.ok = False
-        try:
-            import ctypes
-            self.c = ctypes
-            x = self.x = ctypes.CDLL("libX11.so.6")
-            x.XOpenDisplay.restype = ctypes.c_void_p
-            x.XOpenDisplay.argtypes = [ctypes.c_char_p]
-            x.XDefaultScreen.argtypes = [ctypes.c_void_p]
-            x.XBlackPixel.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            x.XBlackPixel.restype = ctypes.c_ulong
-            x.XSetWindowBackground.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
-            x.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
-                                     ctypes.POINTER(ctypes.c_ulong),
-                                     ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)),
-                                     ctypes.POINTER(ctypes.c_uint)]
-            x.XFree.argtypes = [ctypes.c_void_p]
-            x.XClearArea.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
-                                     ctypes.c_uint, ctypes.c_uint, ctypes.c_int]
-            x.XFlush.argtypes = [ctypes.c_void_p]
-            x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            # a window that disappears between query and change must not end the program;
-            # the handler is only set while this class talks to the X server (see apply)
-            self._handler = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda d, e: 0)
-            x.XSetErrorHandler.restype = ctypes.c_void_p
-            x.XSetErrorHandler.argtypes = [ctypes.c_void_p]
-            self.dpy = x.XOpenDisplay(None)
-            if self.dpy:
-                self.black = x.XBlackPixel(self.dpy, x.XDefaultScreen(self.dpy))
-                self.ok = True
-        except Exception:
-            self.ok = False
+        super().__init__()
+        self.set_required_version(3, 2)
+        self.lock = threading.Lock()
+        self.bufs, self.maps, self.width, self.height = [], [], 0, 0
+        self.width_alloc = self.height_alloc = 0
+        self.write, self.ready, self.read = 0, None, None    # buffer indices
+        self.fresh, self.queued = False, False
+        self.visible_size = None        # (w, h) of the picture inside the buffer
+        self.aspect = None              # display aspect ratio
+        self.player = None
+        self.failed = False
+        self._gl = None
+        self._cbs = (_FORMAT_CB(self._on_format), _CLEANUP_CB(lambda o: None),
+                     vlc.CallbackDecorators.VideoLockCb(self._on_lock),
+                     None,      # no unlock callback: one Python call less per picture
+                     vlc.CallbackDecorators.VideoDisplayCb(self._on_display)) if vlc else ()
+        self.connect("realize", self._realize)
+        self.connect("unrealize", self._unrealize)
+        self.connect("render", self._render)
 
-    def apply(self, xid, clear=False):
-        if not self.ok or not xid:
-            return
-        x = self.x
-        old = x.XSetErrorHandler(self.c.cast(self._handler, self.c.c_void_p))
-        try:
-            self._apply(xid, clear, 0)
-            x.XSync(self.dpy, 0)          # errors of these requests arrive while ours is set
-        finally:
-            x.XSetErrorHandler(old)
+    # --- libVLC side (called in VLC's threads) ---------------------------------------------
+    def attach(self, player):
+        self.player = player
+        fmt, cleanup, lock, _, display = self._cbs
+        setcb = vlc.dll.libvlc_video_set_callbacks
+        setcb.argtypes = [ctypes.c_void_p, vlc.CallbackDecorators.VideoLockCb, ctypes.c_void_p,
+                          vlc.CallbackDecorators.VideoDisplayCb, ctypes.c_void_p]
+        setcb.restype = None
+        setcb(player._as_parameter_, lock, None, display, None)
+        setfmt = vlc.dll.libvlc_video_set_format_callbacks
+        setfmt.argtypes = [ctypes.c_void_p, _FORMAT_CB, _CLEANUP_CB]
+        setfmt.restype = None
+        setfmt(player._as_parameter_, fmt, cleanup)
 
-    def _apply(self, xid, clear, depth):
-        if depth > 4:
+    def _on_format(self, opaque, chroma, width, height, pitches, lines):
+        ctypes.memmove(chroma, b"I420", 4)
+        w, h = width[0], height[0]
+        cw, ch = (w + 1) // 2, (h + 1) // 2
+        size = w * h + 2 * cw * ch
+        with self.lock:
+            self.width, self.height = w, h
+            if (w, h) != (self.width_alloc, self.height_alloc):
+                # own memory maps: they go straight back to the system when the size changes
+                self.maps = [mmap.mmap(-1, size) for _ in range(3)]
+                self.bufs = []
+                for m in self.maps:
+                    base = ctypes.addressof(ctypes.c_char.from_buffer(m))
+                    self.bufs.append((ctypes.c_void_p * 3)(base, base + w * h,
+                                                           base + w * h + cw * ch))
+                self.width_alloc, self.height_alloc = w, h
+            self.write, self.ready, self.read, self.fresh = 0, None, None, False
+        pitches[0], lines[0] = w, h
+        pitches[1], lines[1] = cw, ch
+        pitches[2], lines[2] = cw, ch
+        GLib.idle_add(self.update_info)
+        return 3
+
+    def _on_lock(self, opaque, planes):
+        with self.lock:
+            ctypes.memmove(planes, self.bufs[self.write], 3 * ctypes.sizeof(ctypes.c_void_p))
+
+    def _on_display(self, opaque, picture):
+        with self.lock:
+            # the finished picture waits; VLC goes on with the buffer that is neither waiting
+            # nor being uploaded
+            done = self.write
+            self.write = ({0, 1, 2} - {done, self.read}).pop()
+            self.ready = done           # an older waiting picture is simply replaced
+            self.fresh = True
+            if self.queued:
+                return
+            self.queued = True
+        GLib.idle_add(self._redraw)
+
+    # --- GTK side --------------------------------------------------------------------------
+    def _redraw(self):
+        with self.lock:
+            self.queued = False
+        self.queue_render()
+        return False
+
+    def clear(self):
+        with self.lock:
+            self.ready, self.read, self.fresh = None, None, False
+        self.visible_size = self.aspect = None
+        self.queue_render()
+
+    def update_info(self):
+        """Size of the picture and its pixel aspect ratio (DVDs store 16:9 in 720 × 576)."""
+        p = self.player
+        if p is None:
+            return False
+        w, h = p.video_get_size(0)
+        if not w or not h:
+            return False
+        sar = 1.0
+        media = p.get_media()
+        for track in (media.tracks_get() or []) if media else []:
+            if track.type != vlc.TrackType.video:
+                continue
+            # python-vlc reads the C union of audio/video/subtitle as three fields; the video
+            # pointer is the first one
+            v = ctypes.cast(track.audio, ctypes.POINTER(vlc.VideoTrack)).contents
+            if (v.width, v.height) == (w, h) and v.sar_num and v.sar_den:
+                sar = v.sar_num / v.sar_den
+        changed = (self.visible_size, self.aspect) != ((w, h), w * sar / h)
+        self.visible_size, self.aspect = (w, h), w * sar / h
+        if changed:
+            self.queue_render()
+        return False
+
+    def _realize(self, area):
+        self.make_current()
+        if self.get_error() is not None:
+            self.failed = True
             return
-        c, x = self.c, self.x
-        x.XSetWindowBackground(self.dpy, xid, self.black)
-        if clear:                       # paint the whole window black once (old content goes)
-            x.XClearArea(self.dpy, xid, 0, 0, 0, 0, 0)
-        root, parent = c.c_ulong(), c.c_ulong()
-        children, n = c.POINTER(c.c_ulong)(), c.c_uint()
-        if x.XQueryTree(self.dpy, xid, c.byref(root), c.byref(parent), c.byref(children), c.byref(n)):
-            kids = [children[i] for i in range(n.value)]
-            if children:
-                x.XFree(children)
-            for k in kids:
-                self._apply(k, clear, depth + 1)
+        gl = self._gl = _GL()
+        prog = gl.glCreateProgram()
+        for kind, src in ((GL_VERTEX_SHADER, _VERTEX), (GL_FRAGMENT_SHADER, _FRAGMENT)):
+            sh = gl.glCreateShader(kind)
+            gl.glShaderSource(sh, 1, (ctypes.c_char_p * 1)(src), None)
+            gl.glCompileShader(sh)
+            gl.glAttachShader(prog, sh)
+            gl.glDeleteShader(sh)
+        gl.glLinkProgram(prog)
+        ok = ctypes.c_int()
+        gl.glGetProgramiv(prog, GL_LINK_STATUS, ctypes.byref(ok))
+        if not ok.value:
+            self.failed = True
+            return
+        vao, tex = ctypes.c_uint(), (ctypes.c_uint * 3)()
+        gl.glGenVertexArrays(1, ctypes.byref(vao))
+        gl.glGenTextures(3, tex)
+        gl.glUseProgram(prog)
+        for i, name in enumerate((b"plane_y", b"plane_u", b"plane_v")):
+            gl.glActiveTexture(GL_TEXTURE0 + i)
+            gl.glBindTexture(GL_TEXTURE_2D, tex[i])
+            for key, val in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
+                             (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
+                             (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+                gl.glTexParameteri(GL_TEXTURE_2D, key, val)
+            gl.glUniform1i(gl.glGetUniformLocation(prog, name), i)
+        gl.glActiveTexture(GL_TEXTURE0)
+        self._prog, self._vao, self._tex, self._tex_size = prog, vao.value, tex, None
+        self._u_box = gl.glGetUniformLocation(prog, b"box")
+        self._u_tex = gl.glGetUniformLocation(prog, b"tex")
+        self._u_yuv = gl.glGetUniformLocation(prog, b"yuv")
+        with self.lock:
+            if self.read is not None and self.ready is None:
+                self.ready, self.read = self.read, None
+            self.fresh = self.ready is not None      # upload again into the new context
+
+    def _unrealize(self, area):
+        if self._gl is None:
+            return
+        self.make_current()
+        if self.get_error() is None:
+            gl = self._gl
+            gl.glDeleteTextures(3, self._tex)
+            gl.glDeleteVertexArrays(1, ctypes.byref(ctypes.c_uint(self._vao)))
+            gl.glDeleteProgram(self._prog)
+        self._gl = None
+
+    def _render(self, area, context):
+        gl = self._gl
+        if gl is None:
+            return False
+        gl.glClearColor(0, 0, 0, 1)
+        gl.glClear(GL_COLOR_BUFFER_BIT)
+        with self.lock:
+            fresh = self.fresh
+            if fresh:
+                # take the newest picture; the one shown before becomes free for VLC
+                self.read, self.ready, self.fresh = self.ready, None, False
+            if self.read is None:
+                return True
+            w, h = self.width, self.height
+            planes = self.bufs[self.read]
+            maps = self.maps            # keeps the memory alive if VLC changes the size now
+        # the upload runs without the lock: VLC meanwhile writes into another buffer
+        if fresh:
+            cw, ch = (w + 1) // 2, (h + 1) // 2
+            new = self._tex_size != (w, h)
+            gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+            for i, (pw, ph) in enumerate(((w, h), (cw, ch), (cw, ch))):
+                gl.glActiveTexture(GL_TEXTURE0 + i)
+                gl.glBindTexture(GL_TEXTURE_2D, self._tex[i])
+                if new:
+                    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, pw, ph, 0, GL_RED,
+                                    GL_UNSIGNED_BYTE, planes[i])
+                else:
+                    gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, pw, ph, GL_RED,
+                                       GL_UNSIGNED_BYTE, planes[i])
+            gl.glActiveTexture(GL_TEXTURE0)
+            self._tex_size = (w, h)
+        del maps
+        vw, vh = self.visible_size or (w, h)
+        vw, vh = min(vw, w), min(vh, h)
+        dar = self.aspect or vw / vh
+        aw, ah = max(1, self.get_allocated_width()), max(1, self.get_allocated_height())
+        sx, sy = (dar * ah / aw, 1.0) if aw / ah > dar else (1.0, aw / dar / ah)
+        gl.glUseProgram(self._prog)
+        gl.glUniform4f(self._u_box, -sx, -sy, sx, sy)
+        gl.glUniform4f(self._u_tex, vw / w, vh / h, 0, 0)
+        # HD pictures use BT.709 colours, DVDs and smaller ones BT.601
+        gl.glUniformMatrix3fv(self._u_yuv, 1, 0, _BT709_GL if vh > 576 else _BT601_GL)
+        gl.glBindVertexArray(self._vao)
+        gl.glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        return True
 
 
 BD_CACHING = 2000      # ms read buffer for Blu-rays
@@ -871,14 +1081,13 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.is_fs = False
         self.discs = []
         self.known_disc_keys = None
-        self.last_pointer = None
         self.bar_visible_until = 0
         self.menu_open = False
-        self.cursor_pos = None
+        self.pointer = None             # last pointer position over the window
+        self.pointer_over_video = False
         self.cursor_moved = time.monotonic()
         self.cursor_hidden = False
-        self.cursor_hider = CursorHider()
-        self.video_bg = VideoBackground()
+        self.inhibit_cookie = 0
         self._volume_save = 0
         self.power = PowerHold()
         self.user_spu = None
@@ -892,14 +1101,14 @@ class PlayerWindow(Gtk.ApplicationWindow):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         self._build_header()
-        # no cross-fade here: the video lives in a native X window, which GTK 3 cannot fade –
-        # on real graphics hardware parts of the window stayed black after stopping
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
         self.add(self.stack)
         self.stack.add_named(self._build_start(), "start")
         self.stack.add_named(self._build_video(), "video")
 
         self.connect("key-press-event", self.on_key)
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+        self.connect("motion-notify-event", self.on_motion)
         self.connect("window-state-event", self.on_window_state)
         self.connect("configure-event", self.on_configure)
         self._normal_size = (self.settings["width"], self.settings["height"])
@@ -1143,9 +1352,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
                           combo("sub_lang", [("off", _("Off")), ("disc", _("As set on the disc"))] + auto)))
         self.bdj_row = self._row("java", _("Blu-ray menus (BD-J)"), "", switch("bdj"))
         lst.add(self.bdj_row)
-        lst.add(self._row("vlc", _("Hardware decoding"),
-                          _("Uses the graphics card for smooth playback with little load."),
-                          switch("hw")))
         lst.add(self._row("speed", _("Full power for Blu-rays"),
                           _("Switches the computer to the energy profile “Performance” while a Blu-ray plays, and back afterwards."),
                           switch("bd_power")))
@@ -1286,30 +1492,25 @@ class PlayerWindow(Gtk.ApplicationWindow):
     def _build_video(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.get_style_context().add_class("mp-videopage")
-        self.video = Gtk.DrawingArea()
-        # The window itself has an alpha channel (rounded corners, shadows). The video area must
-        # not: VLC's OpenGL output takes over the visual of its parent window, and with alpha the
-        # desktop shone through the picture. So: the screen's opaque system visual.
-        sysvis = Gdk.Screen.get_default().get_system_visual()
-        if sysvis is not None:
-            self.video.set_visual(sysvis)
-        self.video.get_style_context().add_class("mp-video")
-        self.video.connect("realize", self.on_video_realize)
-        self._video_alloc = None
-        self.video.connect("size-allocate", self.on_video_size)
-        page.pack_start(self.video, True, True, 0)
+        self.video = VideoView()
+        # an input window over the picture: pointer motion and the hidden pointer
+        self.video_box = Gtk.EventBox(visible_window=False, above_child=True)
+        self.video_box.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.video_box.connect("enter-notify-event", lambda w, e: self._over_video(True))
+        self.video_box.connect("leave-notify-event", lambda w, e: self._over_video(False))
+        self.video_box.add(self.video)
+        # in fullscreen the control bar floats over the picture
+        self.fs_revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.CROSSFADE,
+                                        transition_duration=180, valign=Gtk.Align.END,
+                                        halign=Gtk.Align.CENTER, margin_bottom=12)
+        overlay = Gtk.Overlay()
+        overlay.add(self.video_box)
+        overlay.add_overlay(self.fs_revealer)
+        page.pack_start(overlay, True, True, 0)
         self.bar_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.bar_holder, False, False, 0)
         self.bar = self._build_bar()
         self.bar_holder.pack_start(self.bar, False, False, 0)
-
-        self.fs_popup = Gtk.Window(type=Gtk.WindowType.POPUP)
-        self.fs_popup.set_transient_for(self)
-        self.fs_popup.get_style_context().add_class("mp-fs")
-        visual = self.get_screen().get_rgba_visual()
-        if visual:
-            self.fs_popup.set_visual(visual)
-        self.fs_popup.set_app_paintable(True)
         return page
 
     def _build_bar(self):
@@ -1397,25 +1598,14 @@ class PlayerWindow(Gtk.ApplicationWindow):
         return btn
 
     def open_track_menu(self, btn, filler):
-        """Popover in the window; in fullscreen a real menu, because the control bar then
-        lives in its own small window and a GTK 3 popover cannot reach beyond it."""
         self.menu_open = True
-        if self.is_fs:
-            menu = Gtk.Menu()
-            menu.attach_to_widget(btn, None)
-            filler(menu)
-            menu.connect("deactivate", lambda m: (setattr(self, "menu_open", False),
-                                                  setattr(self, "cursor_moved", time.monotonic()),
-                                                  GLib.idle_add(m.destroy)))
-            menu.show_all()
-            menu.popup_at_widget(btn, Gdk.Gravity.NORTH, Gdk.Gravity.SOUTH, None)
-        else:
-            pop = Gtk.Popover(relative_to=btn)
-            pop.set_position(Gtk.PositionType.TOP)
-            filler(pop)
-            pop.connect("closed", lambda p_: (setattr(self, "menu_open", False),
-                                              GLib.idle_add(p_.destroy)))
-            pop.popup()
+        pop = Gtk.Popover(relative_to=btn)
+        pop.set_position(Gtk.PositionType.TOP)
+        filler(pop)
+        pop.connect("closed", lambda p_: (setattr(self, "menu_open", False),
+                                          setattr(self, "cursor_moved", time.monotonic()),
+                                          GLib.idle_add(p_.destroy)))
+        pop.popup()
 
     # --------------------------------------------------------- drives
     def queue_rescan(self):
@@ -1583,16 +1773,16 @@ class PlayerWindow(Gtk.ApplicationWindow):
             code = sys_lang if v == "auto" else v
             return code if code == "en" else code + ",en"
 
-        args = ([] if XLIB_THREADS else ["--no-xlib"]) + ["--quiet", "--no-video-title-show",
-                "--no-snapshot-preview", "--mouse-hide-timeout=3000",
-                "--freetype-font=Inter", "--no-stats",
+        # --no-xlib and no hardware decoding: VLC's only graphics-card decoder here (VDPAU)
+        # needs X11; pictures are handed over to VideoView anyway
+        args = ["--quiet", "--no-xlib", "--avcodec-hw=none", "--no-video-title-show",
+                "--no-snapshot-preview", "--freetype-font=Inter", "--no-stats",
                 "--menu-language=" + lang(s["menu_lang"]),
                 "--audio-language=" + lang(s["audio_lang"])]
         if s["sub_lang"] not in ("off", "disc"):
             args.append("--sub-language=" + lang(s["sub_lang"]))
         if not s.get("bdj", True):
             args.append("--no-bluray-menu")
-        args.append("--avcodec-hw=" + ("any" if s.get("hw", True) else "none"))
         args += os.environ.get("MONTERRA_DISC_PLAYER_VLC_ARGS", "").split()
         return args
 
@@ -1610,14 +1800,13 @@ class PlayerWindow(Gtk.ApplicationWindow):
         if self.instance is None:
             # an option was refused (e.g. missing plugin) - start with the basics
             sys.stderr.write("monterra-disc-player: libVLC refused %s, retrying\n" % args)
-            args = ([] if XLIB_THREADS else ["--no-xlib"]) + ["--quiet"]
+            args = ["--quiet", "--no-xlib", "--avcodec-hw=none"]
             self.instance = vlc.Instance(args)
         if self.instance is None:
             return False
         self.instance_args = args
         self.player = self.instance.media_player_new()
-        self.player.video_set_key_input(False)
-        self.player.video_set_mouse_input(True)     # clicks in disc menus
+        self.video.attach(self.player)
         em = self.player.event_manager()
         E = vlc.EventType
         em.event_attach(E.MediaPlayerTitleChanged,
@@ -1629,9 +1818,8 @@ class PlayerWindow(Gtk.ApplicationWindow):
         em.event_attach(E.MediaPlayerESSelected,
                         lambda e: GLib.idle_add(self._on_es_selected))
         em.event_attach(E.MediaPlayerVout,
-                        lambda e: GLib.timeout_add(200, self.black_video_background))
-        em.event_attach(E.MediaPlayerVout,
                         lambda e: GLib.idle_add(self.on_title_changed))
+        em.event_attach(E.MediaPlayerVout, lambda e: GLib.idle_add(self.video.update_info))
         return True
 
     def play(self, mrl, kind, label, device=None):
@@ -1649,9 +1837,11 @@ class PlayerWindow(Gtk.ApplicationWindow):
         self.titles, self.in_menu, self.played = [], False, False
         self.user_spu, self.spu_title = None, None
         self.stack.set_visible_child_name("video")
-        self.video.realize()
-        xid = self.video.get_window().get_xid()
-        self.player.set_xwindow(xid)
+        self.video.clear()
+        if self.video.failed:
+            self.show_error(_("The video output (OpenGL) could not be started."),
+                            _("Please check the graphics driver."))
+            return
         media = self.instance.media_new(mrl)
         if kind == "bluray":
             # larger read buffer: Blu-ray drives pause briefly when they change speed or
@@ -1678,15 +1868,16 @@ class PlayerWindow(Gtk.ApplicationWindow):
         if self.player:
             self.player.stop()
         self.current = None
+        self.video.clear()
+        self.inhibit_idle(False)
+        GLib.timeout_add(1000, give_back_memory)
         self.header.set_subtitle(None)
         if self.is_fs:
             self._fs_switching = True
             self.unfullscreen()
-        self.fs_popup.hide()
         self.show_start("discs")
         self.refresh_drives()
         self.build_cards()
-        GLib.timeout_add(150, self._redraw_all)
         GLib.timeout_add(250, self._restore_size)
 
     def on_configure(self, win, event):
@@ -1698,29 +1889,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
                         Gdk.WindowState.TILED):
             self._normal_size = self.get_size()
         return False
-
-    def black_video_background(self, clear=False):
-        win = self.video.get_window() if hasattr(self, "video") else None
-        if win is not None:
-            self.video_bg.apply(win.get_xid(), clear)
-        return False
-
-    def refresh_paused_frame(self):
-        """VLC does not redraw a paused picture after a size change: show it again."""
-        p = self.player
-        if p and self.current and not p.is_playing() and p.is_seekable() and not self.in_menu:
-            t = p.get_time()
-            if t >= 0:
-                p.set_time(t)
-        return False
-
-    def on_video_size(self, widget, alloc):
-        # after every size change of the video area: black background for new VLC windows,
-        # repaint a paused picture
-        if self._video_alloc != (alloc.width, alloc.height):
-            self._video_alloc = (alloc.width, alloc.height)
-            GLib.timeout_add(150, self.black_video_background, True)
-            GLib.timeout_add(350, self.refresh_paused_frame)
 
     def _restore_size(self):
         """Give the window its normal size back after stopping or leaving fullscreen: otherwise
@@ -1735,16 +1903,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
         w, h = self._normal_size
         self.resize(max(w, 640), max(h, 420))
         self.queue_resize()
-        win.invalidate_rect(None, True)
-        return False
-
-    def _redraw_all(self):
-        """Repaint the whole window after the video (a native X window) was hidden."""
-        win = self.get_window()
-        if win is not None:
-            win.invalidate_rect(None, True)
-        self.queue_resize()
-        self.queue_draw()
         return False
 
     def on_title_changed(self):
@@ -1924,9 +2082,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
         return raw or ""
 
     def _fill(self, pop, sections):
-        if isinstance(pop, Gtk.Menu):
-            self._fill_menu(pop, sections)
-            return
         old = pop.get_child()
         if old:
             pop.remove(old)
@@ -1954,33 +2109,6 @@ class PlayerWindow(Gtk.ApplicationWindow):
             box.pack_start(Gtk.Label(label="–", margin=8), False, False, 0)
         pop.add(scroller)
         scroller.show_all()
-
-    def _fill_menu(self, menu, sections):
-        first = True
-        for heading, items in sections:
-            if not items:
-                continue
-            if not first:
-                menu.append(Gtk.SeparatorMenuItem())
-            if heading:
-                hi = Gtk.MenuItem()
-                lab = Gtk.Label(xalign=0)
-                lab.set_markup("<b>%s</b>" % GLib.markup_escape_text(heading))
-                hi.add(lab)
-                hi.set_sensitive(False)
-                menu.append(hi)
-            first = False
-            group = None
-            for text, active, cb in items:
-                mi = Gtk.RadioMenuItem.new_with_label_from_widget(group, text)
-                group = group or mi
-                mi.set_active(active)
-                mi.connect("activate", lambda m, f=cb: m.get_active() and f())
-                menu.append(mi)
-        if first:
-            empty = Gtk.MenuItem(label="–")
-            empty.set_sensitive(False)
-            menu.append(empty)
 
     def fill_audio(self, pop):
         items = []
@@ -2130,8 +2258,8 @@ class PlayerWindow(Gtk.ApplicationWindow):
             if self.popup_mode and time.monotonic() - self.popup_mode > 30:
                 self.popup_mode = 0.0
             self.enforce_subtitles()
-        if self.is_fs:
-            self.fs_autohide()
+        self.inhibit_idle(bool(p and self.current and p.is_playing()))
+        self.fs_autohide()
         self.cursor_autohide()
         return True
 
@@ -2163,84 +2291,74 @@ class PlayerWindow(Gtk.ApplicationWindow):
                                            Gtk.IconSize.BUTTON)
         if fs:
             self.bar_holder.remove(self.bar)
-            if not self.get_screen().is_composited():
-                self.bar.get_style_context().add_class("mp-flat")
-            self.fs_popup.add(self.bar)
+            mon = self.get_display().get_monitor_at_window(self.get_window())
+            self.bar.set_size_request(min(mon.get_geometry().width - 80, 1040), -1)
+            self.fs_revealer.add(self.bar)
             self.bar_visible_until = time.monotonic() + 2.5
-            self.place_fs_bar()
-            self.fs_popup.show_all()
+            self.fs_revealer.set_reveal_child(True)
         else:
-            self.fs_popup.hide()
             GLib.timeout_add(120, self._restore_size)
-            self.fs_popup.remove(self.bar)
-            self.bar.get_style_context().remove_class("mp-flat")
+            self.fs_revealer.set_reveal_child(False)
+            self.fs_revealer.remove(self.bar)
+            self.bar.set_size_request(-1, -1)
             self.bar_holder.pack_start(self.bar, False, False, 0)
             self.bar.show_all()
             self.menu_btn.set_visible(bool(self.current and self.current["kind"] in ("dvd", "bluray")))
             self.popup_btn.set_visible(bool(self.current and self.current["kind"] == "bluray"))
         return False
 
-    def monitor_geometry(self):
-        display = self.get_display()
-        mon = display.get_monitor_at_window(self.get_window())
-        return mon.get_geometry()
+    def on_motion(self, win, ev):
+        pos = (int(ev.x_root), int(ev.y_root))
+        if pos != self.pointer:
+            self.pointer = pos
+            self.cursor_moved = time.monotonic()
+            self.bar_visible_until = self.cursor_moved + 2.5
+            if self.cursor_hidden or (self.is_fs and not self.fs_revealer.get_reveal_child()):
+                self.cursor_autohide()
+                self.fs_autohide()
+        return False
 
-    def place_fs_bar(self):
-        g = self.monitor_geometry()
-        width = min(g.width - 80, 1040)
-        self.fs_popup.set_default_size(width, -1)
-        self.fs_popup.resize(width, 1)
-        _w, nat = self.fs_popup.get_preferred_height()
-        self.fs_popup.move(g.x + (g.width - width) // 2, g.y + g.height - nat - 12)
+    def _over_video(self, over):
+        self.pointer_over_video = over
+        return False
 
     def cursor_autohide(self):
         """Hide the mouse pointer over the video after 3 s without movement."""
-        win = self.video.get_window()
+        win = self.video_box.get_window()
         if win is None:
             return
-        seat = self.get_display().get_default_seat()
-        _s, x, y = seat.get_pointer().get_position()
-        now = time.monotonic()
-        if (x, y) != self.cursor_pos:
-            self.cursor_pos = (x, y)
-            self.cursor_moved = now
-        # only while the pointer is over the video (XFixes hides it screen-wide)
-        ox, oy = win.get_origin()[1:]
-        over = ox <= x < ox + win.get_width() and oy <= y < oy + win.get_height()
         hide = (self.current is not None and self.stack.get_visible_child_name() == "video"
-                and not self.menu_open and now - self.cursor_moved > 3.0 and over
+                and not self.menu_open and self.pointer_over_video
+                and time.monotonic() - self.cursor_moved > 3.0
                 and (self.is_fs or self.is_active()))
         if hide != self.cursor_hidden:
             self.cursor_hidden = hide
-            top = self.get_window()
-            if self.cursor_hider.ok and top is not None:
-                if hide:
-                    self.cursor_hider.hide(top.get_xid())
-                else:
-                    self.cursor_hider.show()
-            else:                                   # fallback without XFixes
-                win.set_cursor(Gdk.Cursor.new_for_display(self.get_display(),
-                                                          Gdk.CursorType.BLANK_CURSOR)
-                               if hide else None)
+            win.set_cursor(Gdk.Cursor.new_from_name(self.get_display(), "none") if hide else None)
 
     def fs_autohide(self):
-        seat = self.get_display().get_default_seat()
-        _s, x, y = seat.get_pointer().get_position()
+        if not self.is_fs:
+            return
         now = time.monotonic()
-        if self.last_pointer is not None and (x, y) != self.last_pointer:
-            self.bar_visible_until = now + 2.5
-        self.last_pointer = (x, y)
-        g = self.monitor_geometry()
-        near_bar = y > g.y + g.height - 150
+        near_bar = self.pointer is not None and self.pointer_over_video is False
         show = now < self.bar_visible_until or near_bar or self.menu_open \
             or not self.current or (self.player and not self.player.is_playing())
-        if show and not self.fs_popup.get_visible():
-            self.place_fs_bar()
-            self.fs_popup.show_all()
-            self.menu_btn.set_visible(bool(self.current and self.current["kind"] in ("dvd", "bluray")))
-            self.popup_btn.set_visible(bool(self.current and self.current["kind"] == "bluray"))
-        elif not show and self.fs_popup.get_visible():
-            self.fs_popup.hide()
+        if show != self.fs_revealer.get_reveal_child():
+            self.fs_revealer.set_reveal_child(show)
+            if show:
+                self.menu_btn.set_visible(bool(self.current and self.current["kind"] in ("dvd", "bluray")))
+                self.popup_btn.set_visible(bool(self.current and self.current["kind"] == "bluray"))
+
+    def inhibit_idle(self, on):
+        """No screen saver or screen lock while a film plays (VLC did this through its own
+        video window, which the player no longer uses)."""
+        app = self.get_application()
+        if on and not self.inhibit_cookie and app is not None:
+            self.inhibit_cookie = app.inhibit(self, Gtk.ApplicationInhibitFlags.IDLE |
+                                              Gtk.ApplicationInhibitFlags.SUSPEND,
+                                              _("A film is playing"))
+        elif not on and self.inhibit_cookie and app is not None:
+            app.uninhibit(self.inhibit_cookie)
+            self.inhibit_cookie = 0
 
     # ------------------------------------------------------ keyboard
     def on_key(self, win, ev):
@@ -2334,16 +2452,9 @@ class PlayerWindow(Gtk.ApplicationWindow):
         dlg.show()
 
     # ------------------------------------------------------- misc
-    def on_video_realize(self, widget):
-        win = widget.get_window()
-        win.ensure_native()
-        black = Gdk.RGBA()
-        black.parse("#000")
-        win.set_background_rgba(black)
-        GLib.idle_add(self.black_video_background)
-
     def on_delete(self, *a):
         self.power.release()
+        self.inhibit_idle(False)
         if self._volume_save:
             GLib.source_remove(self._volume_save)
             self._volume_save = 0
@@ -2378,9 +2489,36 @@ class PlayerApp(Gtk.Application):
                 GLib.idle_add(self.win.open_path, path)
 
 
+def notify(title, body):
+    """Desktop notification - the player may have been started from the menu, without a terminal."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                      "org.freedesktop.Notifications", "Notify",
+                      GLib.Variant("(susssasa{sv}i)", (_("Monterra Disc Player"), 0, ICON, title,
+                                                       body, [], {}, -1)),
+                      None, Gio.DBusCallFlags.NONE, 3000, None)
+    except GLib.Error:
+        pass
+
+
+def wayland_session(name):
+    """True in a Wayland session; otherwise says why in the terminal and as a notification."""
+    display = Gdk.Display.get_default()
+    if display is not None and GObject.type_name(display.__gtype__) == "GdkWaylandDisplay":
+        return True
+    title = _("Monterra Disc Player needs a Wayland session.")
+    body = _("Log out and choose Cinnamon (Wayland) on the login screen.")
+    sys.stderr.write("%s: %s %s\n" % (name, title, body))
+    notify(title, body)
+    return False
+
+
 def main():
     GLib.set_prgname("monterra-disc-player")
     GLib.set_application_name(_("Monterra Disc Player"))
+    if not wayland_session("monterra-disc-player"):
+        return 1
     app = PlayerApp()
     return app.run(sys.argv)
 

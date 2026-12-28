@@ -6,7 +6,9 @@ A DVD and Blu-ray player in the **Monterra** style – with disc menus, audio tr
 
 ![Monterra Disc Player](previews/monterra-disc-player.jpg)
 
-Made for Linux Mint 22.x (Cinnamon 6.6) and Mint 23 (Cinnamon 6.8).
+> **Only for Linux Mint 27 Cinnamon (Wayland).** All apps of the Monterra series are developed and optimised exclusively for Linux Mint 27 Cinnamon (Wayland). There is no X11 support any more.
+
+Made for the **Wayland session of Linux Mint 27** (Cinnamon 6.8). X11 is not supported – on the login screen choose **Cinnamon (Wayland)**.
 
 ## Gallery
 
@@ -24,12 +26,13 @@ Made for Linux Mint 22.x (Cinnamon 6.6) and Mint 23 (Cinnamon 6.8).
 
 ## Features
 
-- **Disc menus:** DVD menus (libdvdnav) and Blu-ray menus – HDMV and BD-J/Java (libbluray). Use the arrow keys and Enter, or click directly in the menu.
+- **Disc menus:** DVD menus (libdvdnav) and Blu-ray menus – HDMV and BD-J/Java (libbluray). Use the arrow keys and Enter.
 - **Main menu and pop-up menu:** buttons in the control bar, keys **M** and **P**.
 - **Audio, subtitles, chapters and titles:** pick them in the control bar; **A** / **S** cycle through them.
 - **Subtitles off by default:** every title starts without subtitles – even if the disc switches them on. Turn them on with **S** or in the control bar (until the next title), or choose "As set on the disc" or a fixed language.
 - **Drive detection:** inserted discs appear on the start page and can start by themselves; eject with the button or **Ctrl+E**.
 - **Folders, images and files:** `VIDEO_TS` and `BDMV` folders, `.iso` images (DVD or Blu-ray is detected) and ordinary video files such as MKV or MP4. Drag and drop works too.
+- **Native Wayland:** the picture is drawn by the player itself with OpenGL – sharp, with the right aspect ratio (also for 16:9 DVDs) and black bars where needed. Screen saver and screen lock stay off while a film plays. Decoding runs on the processor.
 - **Fullscreen** with a control bar that fades out after a moment; the mouse pointer hides after three seconds.
 - **Smooth Blu-rays:** a 2-second read buffer bridges the short pauses of the drive, and while a Blu-ray plays the computer switches to the energy profile “Performance” – afterwards the previous profile returns (preference “Full power for Blu-rays”, needs power-profiles-daemon). No other programs are closed.
 - **Disc languages:** menu and audio language can be set (default: system language).
@@ -41,9 +44,9 @@ Made for Linux Mint 22.x (Cinnamon 6.6) and Mint 23 (Cinnamon 6.8).
 bash install.sh
 ```
 
-A setup assistant in the Monterra style opens: it shows which packages are already there (libVLC with picture output, Java for Blu-ray menus), installs missing ones after you enter your password, and can set up automatic opening when a disc is inserted. Afterwards Monterra Disc Player is in the menu under **Sound & Video**.
+A setup assistant in the Monterra style opens: it shows which packages are already there (libVLC, Java for Blu-ray menus), installs missing ones after you enter your password, and can set up automatic opening when a disc is inserted. Afterwards Monterra Disc Player is in the menu under **Sound & Video**.
 
-Without a graphical session, or with `bash install.sh --text`, the installation runs in the terminal. Remove: "Remove Monterra Disc Player" in the assistant, or `bash install.sh --remove`.
+The installer only runs in a Wayland session; outside of it, it explains what to do and installs nothing. With `bash install.sh --text` the installation runs in the terminal. Remove: "Remove Monterra Disc Player" in the assistant, or `bash install.sh --remove`.
 
 ### Without questions
 
@@ -53,7 +56,7 @@ bash install.sh --text --yes --autorun=yes --bdj=yes --lang=en
 
 `--autorun=yes|no` opens the player when a video disc is inserted, `--bdj=yes|no` installs Java for Blu-ray menus, `--lang=de|en|es` picks the language of the installer.
 
-Packages used: `python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output python3-gi-cairo librsvg2-common`, optionally `libbluray-bdj`.
+Packages used: `python3-vlc libvlc5 vlc-plugin-base python3-gi-cairo librsvg2-common`, optionally `libbluray-bdj`.
 
 ## Keyboard shortcuts
 
@@ -97,7 +100,22 @@ Installed to `~/.local/share/monterra-disc-player/`, settings in `~/.config/mont
 
 ## How the player was made
 
-The player was developed with the help of an AI assistant (Claude by Anthropic). I decided what it should do and look like, tested every part on my own machines with Linux Mint 22.3 / Cinnamon 6.6 and fixed the bugs that came up. All code is open source under the GPL-3.0 – you can read, change and share every line. Bug reports and pull requests are welcome.
+The player was developed with the help of an AI assistant (Claude by Anthropic). I decided what it should do and look like, tested every part on my own machines and fixed the bugs that came up. All code is open source under the GPL-3.0 – you can read, change and share every line. Bug reports and pull requests are welcome.
+
+## The Monterra series
+
+One look for the whole desktop. The other apps of the series:
+
+| App | What it is |
+|---|---|
+| **[Monterra](https://github.com/planetblogger/Monterra)** | The theme itself: light and dark, dock, menu bar, 13 accent colours, icons and wallpapers |
+| **[Monterra Files](https://github.com/planetblogger/Monterra-Files)** | File manager with five views, quick preview, two panes and tags |
+| **[Monterra Analog Audio Recorder](https://github.com/planetblogger/Monterra-Analog-Audio-Recorder)** | Plays and records vinyl, cassettes and tapes, with VU meters |
+| **[Monterra Extension Suite](https://github.com/planetblogger/Monterra-Extension-Suite)** | Five desktop widgets: Weather, To-Do, Notes, Clock, Media Reminder |
+| **Monterra Wallpaper Pack (4-Seasons)** | Eight 4K wallpapers with gentle motion, also for lock and login screen |
+| **[Monterra Cleaner](https://github.com/planetblogger/Monterra-Cleaner)** | Safely removes what programs leave behind |
+
+![The Monterra series](previews/monterra-series.jpg)
 
 ## License
 

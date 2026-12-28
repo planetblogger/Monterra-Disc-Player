@@ -6,7 +6,9 @@ Un reproductor de DVD y Blu-ray con el estilo **Monterra**: menús de disco, pis
 
 ![Monterra Disc Player](previews/monterra-disc-player.jpg)
 
-Para Linux Mint 22.x (Cinnamon 6.6) y Mint 23 (Cinnamon 6.8).
+> **Solo para Linux Mint 27 Cinnamon (Wayland).** Todas las aplicaciones de la serie Monterra se han desarrollado y optimizado exclusivamente para Linux Mint 27 Cinnamon (Wayland). X11 ya no es compatible.
+
+Hecho para la **sesión Wayland de Linux Mint 27** (Cinnamon 6.8). X11 no es compatible: en la pantalla de inicio de sesión elige **Cinnamon (Wayland)**.
 
 ## Galería
 
@@ -24,12 +26,13 @@ Para Linux Mint 22.x (Cinnamon 6.6) y Mint 23 (Cinnamon 6.8).
 
 ## Funciones
 
-- **Menús de disco:** menús de DVD (libdvdnav) y de Blu-ray – HDMV y BD-J/Java (libbluray). Con las flechas y Intro, o con un clic directamente en el menú.
+- **Menús de disco:** menús de DVD (libdvdnav) y de Blu-ray – HDMV y BD-J/Java (libbluray). Con las flechas e Intro.
 - **Menú principal y menú emergente:** botones en la barra de control, teclas **M** y **P**.
 - **Audio, subtítulos, capítulos y títulos:** en la barra de control; **A** / **S** pasan al siguiente.
 - **Subtítulos desactivados por defecto:** cada título empieza sin subtítulos, aunque el disco los active. Actívalos con **S** o en la barra de control (hasta el siguiente título), o elige «Como indica el disco» o un idioma fijo.
 - **Detección de la unidad:** los discos insertados aparecen en la página de inicio y pueden reproducirse solos; expulsar con el botón o **Ctrl+E**.
 - **Carpetas, imágenes y archivos:** carpetas `VIDEO_TS` y `BDMV`, imágenes `.iso` (se detecta DVD o Blu-ray) y archivos de vídeo como MKV o MP4. También arrastrando y soltando.
+- **Wayland nativo:** el propio reproductor dibuja la imagen con OpenGL: nítida, con la proporción correcta (también en DVD 16:9) y con bandas negras cuando hace falta. El salvapantallas y el bloqueo de pantalla no se activan mientras se reproduce una película. La decodificación la hace el procesador.
 - **Pantalla completa** con una barra de control que se oculta tras un momento; el puntero desaparece a los tres segundos.
 - **Blu-ray fluidos:** un búfer de lectura de 2 segundos salva las pausas breves de la unidad, y mientras se reproduce un Blu-ray el ordenador pasa al perfil de energía «Rendimiento»; después vuelve el perfil anterior (preferencia «Máxima potencia con Blu-ray», requiere power-profiles-daemon). No se cierra ningún otro programa.
 - **Idiomas del disco:** idioma de los menús y del audio (por defecto: el del sistema).
@@ -41,9 +44,9 @@ Para Linux Mint 22.x (Cinnamon 6.6) y Mint 23 (Cinnamon 6.8).
 bash install.sh
 ```
 
-Se abre un asistente con el estilo Monterra: muestra qué paquetes ya están instalados (libVLC con salida de imagen, Java para los menús Blu-ray), instala los que faltan tras introducir tu contraseña y, si quieres, abre el reproductor al insertar un disco. Después encontrarás Monterra Disc Player en el menú, en **Multimedia**.
+Se abre un asistente con el estilo Monterra: muestra qué paquetes ya están instalados (libVLC, Java para los menús Blu-ray), instala los que faltan tras introducir tu contraseña y, si quieres, abre el reproductor al insertar un disco. Después encontrarás Monterra Disc Player en el menú, en **Multimedia**.
 
-Sin entorno gráfico, o con `bash install.sh --text`, la instalación se hace en la terminal. Desinstalar: «Eliminar Monterra Disc Player» en el asistente, o `bash install.sh --remove`.
+El instalador solo funciona en una sesión Wayland; fuera de ella explica qué hacer y no instala nada. Con `bash install.sh --text` la instalación se hace en la terminal. Desinstalar: «Eliminar Monterra Disc Player» en el asistente, o `bash install.sh --remove`.
 
 ### Sin preguntas
 
@@ -51,7 +54,7 @@ Sin entorno gráfico, o con `bash install.sh --text`, la instalación se hace en
 bash install.sh --text --yes --autorun=yes --bdj=yes --lang=es
 ```
 
-Paquetes utilizados: `python3-vlc libvlc5 vlc-plugin-base vlc-plugin-video-output python3-gi-cairo librsvg2-common`, opcionalmente `libbluray-bdj`.
+Paquetes utilizados: `python3-vlc libvlc5 vlc-plugin-base python3-gi-cairo librsvg2-common`, opcionalmente `libbluray-bdj`.
 
 ## Atajos de teclado
 
@@ -74,7 +77,22 @@ Monterra Disc Player no incluye descifrado de protecciones anticopia (CSS, AACS,
 
 ## Cómo se hizo
 
-El reproductor se desarrolló con la ayuda de un asistente de IA (Claude de Anthropic). Yo decidí qué debía hacer y cómo debía verse, probé cada parte en mis propios equipos con Linux Mint 22.3 / Cinnamon 6.6 y corregí los errores encontrados. Todo el código es de código abierto bajo la GPL-3.0. Los informes de errores y los pull requests son bienvenidos.
+El reproductor se desarrolló con la ayuda de un asistente de IA (Claude de Anthropic). Yo decidí qué debía hacer y cómo debía verse, probé cada parte en mis propios equipos y corregí los errores encontrados. Todo el código es de código abierto bajo la GPL-3.0. Los informes de errores y los pull requests son bienvenidos.
+
+## La serie Monterra
+
+Un mismo estilo para todo el escritorio. Las demás aplicaciones de la serie:
+
+| App | Qué es |
+|---|---|
+| **[Monterra](https://github.com/planetblogger/Monterra)** | El tema: claro y oscuro, dock, barra de menús, 13 colores de acento, iconos y fondos |
+| **[Monterra Files](https://github.com/planetblogger/Monterra-Files)** | Gestor de archivos con cinco vistas, vista previa rápida, dos paneles y etiquetas |
+| **[Monterra Analog Audio Recorder](https://github.com/planetblogger/Monterra-Analog-Audio-Recorder)** | Reproduce y graba vinilos, casetes y cintas, con vúmetros |
+| **[Monterra Extension Suite](https://github.com/planetblogger/Monterra-Extension-Suite)** | Cinco widgets de escritorio: Tiempo, Tareas, Notas, Reloj, Media Reminder |
+| **Monterra Wallpaper Pack (4-Seasons)** | Ocho fondos 4K con movimiento suave, también para bloqueo e inicio de sesión |
+| **[Monterra Cleaner](https://github.com/planetblogger/Monterra-Cleaner)** | Elimina sin riesgo lo que dejan los programas |
+
+![La serie Monterra](previews/monterra-series.jpg)
 
 ## Licencia
 
