@@ -89,7 +89,7 @@ Un mismo estilo para todo el escritorio. Las demás aplicaciones de la serie:
 | **[Monterra Files](https://github.com/planetblogger/Monterra-Files)** | Gestor de archivos con cinco vistas, vista previa rápida, dos paneles y etiquetas |
 | **[Monterra Analog Audio Recorder](https://github.com/planetblogger/Monterra-Analog-Audio-Recorder)** | Reproduce y graba vinilos, casetes y cintas, con vúmetros |
 | **[Monterra Extension Suite](https://github.com/planetblogger/Monterra-Extension-Suite)** | Cinco widgets de escritorio: Tiempo, Tareas, Notas, Reloj, Media Reminder |
-| **Monterra Wallpaper Pack (4-Seasons)** | Ocho fondos 4K con movimiento suave, también para bloqueo e inicio de sesión |
+| **[Monterra Wallpaper Pack (4-Seasons)](https://github.com/planetblogger/Monterra-Wallpaper-Pack-4-Seasons)** | Ocho fondos 4K con movimiento suave, también para bloqueo e inicio de sesión |
 | **[Monterra Cleaner](https://github.com/planetblogger/Monterra-Cleaner)** | Elimina sin riesgo lo que dejan los programas |
 
 ![La serie Monterra](previews/monterra-series.jpg)
